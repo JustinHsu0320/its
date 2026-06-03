@@ -1,0 +1,10 @@
+/bin/
+*.exe
+*.log
+*.out
+coverage.*
+
+# 本機 go run 用的 .env（compose 用 .docker/.env.dev）
+/.env
+
+.DS_Store

@@ -1,0 +1,279 @@
+# .docker/docker-compose.dev.yml — ITS Backend 本地開發環境
+#
+# 一鍵起：PostgreSQL 18 主庫 + 唯讀副本（streaming replication）/ KeyDB / RabbitMQ
+#         + db-migrate + db-seed + api + scheduler + worker
+#
+# 啟動：  docker compose --env-file .docker/.env.dev -f .docker/docker-compose.dev.yml up -d --build
+#         （或 `make docker-up`）
+#
+# 讀寫分離（對齊 docker-compose.prod.yml 的 DATABASE_URL / DATABASE_RO_URL 環境形狀）：
+#   - api 寫 → postgres-primary（RW）；讀 → postgres-replica（RO，streaming standby）。
+#   - 若副本不便啟動，可在本檔把 api 的 DATABASE_RO_URL 設為空字串 → 退回單庫（程式自動不掛 dbresolver）。
+name: its
+
+services:
+
+  # ============================================
+  # PostgreSQL 18 — Primary（RW）
+  # ============================================
+  postgres-primary:
+    build:
+      context: .
+      dockerfile: postgres/Dockerfile
+    image: its-postgres-primary
+    container_name: its-postgres-primary
+    restart: unless-stopped
+    env_file:
+      - .env.dev
+    environment:
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=10
+      - -c
+      - max_replication_slots=10
+      - -c
+      - hot_standby=on
+    volumes:
+      # PG18：volume 掛 /var/lib/postgresql（資料落在版本子目錄 18/docker），非舊式 /data。
+      # replication 初始化腳本已烤進自訂 image（.docker/postgres/Dockerfile），不再 bind mount。
+      - pg_primary_data:/var/lib/postgresql
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================
+  # PostgreSQL 18 — Replica（RO，streaming standby）
+  # 首次啟動以 pg_basebackup 從 primary 拉基準備份（-R 自動寫 standby.signal）。
+  # ============================================
+  postgres-replica:
+    image: postgres:18-alpine
+    container_name: its-postgres-replica
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      PGPASSWORD: replpassword
+      # PG18 預設資料目錄（版本子目錄）；明確指定以免依賴 image ENV。
+      PGDATA: /var/lib/postgresql/18/docker
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        if [ ! -s "$$PGDATA/PG_VERSION" ]; then
+          echo "[replica] waiting for primary..."
+          until pg_isready -h postgres-primary -U "$$POSTGRES_USER"; do sleep 2; done
+          echo "[replica] pg_basebackup from primary..."
+          rm -rf "$$PGDATA"/*
+          mkdir -p "$$PGDATA"
+          chown postgres:postgres "$$PGDATA"
+          chmod 0700 "$$PGDATA"
+          gosu postgres pg_basebackup -h postgres-primary -U replicator -D "$$PGDATA" -Fp -Xs -P -R -w
+          echo "[replica] basebackup done; starting standby"
+        fi
+        exec gosu postgres postgres
+    volumes:
+      - pg_replica_data:/var/lib/postgresql
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # ============================================
+  # Database Migration — 對 primary 執行 migrations/*.up.sql（依檔名排序）
+  # ============================================
+  db-migrate:
+    image: postgres:18-alpine
+    container_name: its-db-migrate
+    env_file:
+      - .env.dev
+    environment:
+      - PGHOST=postgres-primary
+      - PGUSER=${POSTGRES_USER}
+      - PGPASSWORD=${POSTGRES_PASSWORD}
+      - PGDATABASE=${POSTGRES_DB}
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        echo "Running database migrations (UP only)..."
+        for f in /migrations/*.up.sql; do
+          echo "[Migration] $$f"
+          psql -v ON_ERROR_STOP=1 -f "$$f" 2>&1 || echo "[Migration] warn: $$f (likely already-exists)"
+        done
+        echo "Migrations complete!"
+    volumes:
+      - ../migrations:/migrations:ro
+    restart: "no"
+
+  # ============================================
+  # Database Seeder（僅 DEV）— migration 完成後灌入示範資料
+  # ============================================
+  db-seed:
+    image: postgres:18-alpine
+    container_name: its-db-seed
+    env_file:
+      - .env.dev
+    environment:
+      - PGHOST=postgres-primary
+      - PGUSER=${POSTGRES_USER}
+      - PGPASSWORD=${POSTGRES_PASSWORD}
+      - PGDATABASE=${POSTGRES_DB}
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        echo "Running seeders..."
+        for f in /seeds/*.sql; do
+          echo "[Seeder] $$f"
+          psql -f "$$f" 2>&1 || echo "[Seeder] warn: $$f"
+        done
+        echo "Seeding complete!"
+    volumes:
+      - ../seeds:/seeds:ro
+    restart: "no"
+
+  # ============================================
+  # KeyDB（cache / token / session）
+  # ============================================
+  keydb:
+    image: eqalpha/keydb:latest
+    container_name: its-keydb
+    restart: unless-stopped
+    command: keydb-server --appendonly yes
+    volumes:
+      - keydb_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "keydb-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================
+  # RabbitMQ（任務佇列；scheduler → worker）
+  # 注意：預設 guest 帳號僅限 localhost；跨容器連線改用 RABBITMQ_DEFAULT_USER 建立的 its 帳號。
+  # 管理介面：http://localhost:15672（its / itspassword）
+  # ============================================
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: its-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: its
+      RABBITMQ_DEFAULT_PASS: itspassword
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+
+  # ============================================
+  # API 服務（Gin）
+  # ============================================
+  api:
+    build:
+      context: ..
+      dockerfile: .docker/api/Dockerfile
+    container_name: its-api
+    restart: unless-stopped
+    env_file:
+      - .env.dev
+    environment:
+      - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres-primary:5432/${POSTGRES_DB}?sslmode=disable&client_encoding=UTF8
+      - DATABASE_RO_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres-replica:5432/${POSTGRES_DB}?sslmode=disable&client_encoding=UTF8
+      - KEYDB_ADDR=keydb:6379
+      - RABBITMQ_URL=amqp://its:itspassword@rabbitmq:5672/
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+      postgres-replica:
+        condition: service_healthy
+      keydb:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      db-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://localhost:8080/healthz || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ============================================
+  # Scheduler 服務（Cron → RabbitMQ）
+  # ============================================
+  scheduler:
+    build:
+      context: ..
+      dockerfile: .docker/scheduler/Dockerfile
+    container_name: its-scheduler
+    restart: unless-stopped
+    env_file:
+      - .env.dev
+    environment:
+      - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres-primary:5432/${POSTGRES_DB}?sslmode=disable&client_encoding=UTF8
+      - RABBITMQ_URL=amqp://its:itspassword@rabbitmq:5672/
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      db-migrate:
+        condition: service_completed_successfully
+
+  # ============================================
+  # Worker 服務（RabbitMQ Consumer）
+  # ============================================
+  worker:
+    build:
+      context: ..
+      dockerfile: .docker/worker/Dockerfile
+    container_name: its-worker
+    restart: unless-stopped
+    env_file:
+      - .env.dev
+    environment:
+      - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres-primary:5432/${POSTGRES_DB}?sslmode=disable&client_encoding=UTF8
+      - RABBITMQ_URL=amqp://its:itspassword@rabbitmq:5672/
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      db-migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pg_primary_data:
+  pg_replica_data:
+  keydb_data:
+  rabbitmq_data:

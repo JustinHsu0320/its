@@ -1,0 +1,7 @@
+/bin/
+.git/
+.gitignore
+*.log
+.DS_Store
+.docker/.env.dev
+.docker/.env.dev.example

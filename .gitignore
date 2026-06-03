@@ -1,0 +1,54 @@
+# ============================================================
+# its/.gitignore
+# 追蹤 its/golang（新後端）；參考資料與建置產物一律排除。
+# 註：本程式庫一律使用繁體中文（見 its/golang/CLAUDE.md）。
+# ============================================================
+
+# 參考 / 暫存：舊系統 NECSL-ITS 原始碼（含自身 .git）與遷移分析 SPEC 都放這，不進版控
+.tmp/
+
+# ── Go 建置產物 ──
+bin/
+*.exe
+*.test
+*.out
+coverage.*
+*.prof
+
+# ── 本機 .env（go run 讀 CWD 的 .env）──
+# 注意：.docker/.env.dev 與 .env.dev.example 為「刻意提交」的 dev 設定/範本，
+#       不會被下列規則命中（檔名為 .env.dev，非 .env）。
+.env
+.env.local
+
+# ── 作業系統 / 編輯器 ──
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
+*.swp
+*~
+
+# ── 日誌 / 暫存目錄 ──
+*.log
+tmp/
+*.tmp
+
+# ── 前端（若日後在 its/ 下新增 Vue 前端時適用）──
+node_modules/
+dist/
+.vite/
+
+# ============================================================
+# 「刻意提交」清單（提醒：勿不慎加進上方忽略規則）
+#   golang/vendor/            ← 已 vendored，供 Docker 離線 / 可重現建置
+#                               （Dockerfile 走 `-mod=vendor`）
+#   golang/.docker/.env.dev   ← dev compose 設定（僅 dev 假密碼）
+#   golang/.skills/  .spec/   ← 團隊規範與規格書
+#   golang/go.mod  go.sum     ← 相依版本鎖定
+#
+# 若改為「不提交 vendor」（縮小 repo），取消下一行註解，
+# 並把各 Dockerfile 的 `-mod=vendor` 改回 `RUN go mod download`：
+# golang/vendor/
+# ============================================================

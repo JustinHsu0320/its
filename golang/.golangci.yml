@@ -1,0 +1,35 @@
+run:
+  timeout: 5m
+  go: "1.25"
+
+linters:
+  enable:
+    - gosec           # §4.1 SAST 規則（G101–G601）
+    - staticcheck     # 靜態分析
+    - errcheck        # 未處理 error
+    - bodyclose       # HTTP body 未關
+    - sqlclosecheck   # sql.Rows 未關
+    - rowserrcheck    # rows.Err() 未檢查
+    - noctx           # 缺 context 的 HTTP 呼叫
+    - govet
+    - ineffassign
+    - unused
+    - misspell
+
+linters-settings:
+  gosec:
+    # 與 AGENT_SKILL_BACKEND §4.1 一致；只排除噪音過高者，安全關鍵規則全開
+    excludes:
+      - G104  # unhandled errors — 改由 errcheck 控管
+    severity: medium
+    confidence: medium
+  govet:
+    enable:
+      - shadow
+  errcheck:
+    check-type-assertions: true
+    check-blank: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
