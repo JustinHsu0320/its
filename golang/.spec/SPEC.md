@@ -1,7 +1,8 @@
 # ITS Backend 系統開發規格書（PoC 垂直切片）
 
-> **版本**：0.3.0
+> **版本**：0.4.0
 > **最後更新**：2026-06-03
+> **v0.4.0**：新增 §11 API 盤點附錄（176 張表路徑 + 讀寫權限一覽）；產出 `.doc/its-api.postman_collection.json`（866 隻 request，含登入自動帶 token）。
 > **v0.3.0**：新增 §10 工單 its_biz_job 非 CRUD 工作流（狀態機 + 派工/接受/回報/結算/簽核 端點，疊在 Generic CRUD 之上；transaction + 流轉軌跡）。
 > **v0.2.0**：新增 §9 舊系統 NECSL-ITS 完整資料表 Schema（DBML，176 業務表 / 5,963 欄位 / 318 關聯），由實體類別解析器自動產生，並經官方 `@dbml/cli` 驗證。
 > **程式碼路徑**：`its/golang/`
@@ -27,6 +28,7 @@
 8. [與 set-usc 對應關係](#8-與-set-usc-對應關係)
 9. [舊系統 NECSL-ITS 完整資料表 Schema（DBML）](#9-舊系統-necsl-its-完整資料表-schemadbml)
 10. [工單工作流（its_biz_job）狀態機與非 CRUD 端點](#10-工單工作流its_biz_job狀態機與非-crud-端點)
+11. [API 盤點附錄（每張表路徑 + 讀寫權限）](#11-api-盤點附錄每張表路徑--讀寫權限)
 
 ---
 
@@ -7151,3 +7153,263 @@ stateDiagram-v2
 - **8.5 費用確認**子流程（`ItsBizSys.chargeconfirm='01'` 時，結算後推播廠商確認，狀態 6→8.5）。
 - **subjob 級狀態機**：舊系統實際在 `its_biz_subjob` 逐廠商流轉，主檔 `its_biz_job.state` 為 rollup；本樣板示範 job 級，量產時依此擴 subjob。
 - 各狀態碼語意與簽核節點（角色/條件）需對 `sys_dict_item` 的 `JOB_STATE` / `CIRCULATION_TYPE` 字典確認。
+
+---
+
+## 11. API 盤點附錄（每張表路徑 + 讀寫權限）
+
+> 由 `internal/routes/legacy_entities.go` + `routes.go` 自動產生（生成器 `.spec/gen_api_doc.py`）。
+> 對應 Postman 集合：[`.doc/its-api.postman_collection.json`](../.doc/its-api.postman_collection.json)。
+
+**統計**：業務表 **176** 張 —— 可寫（CRUD）**165**、唯讀 **11**。
+
+每張表自動具備 Supabase 式查詢：`?page` / `?page_size` / `?order=col.asc|desc` / `?col=`（精確）/ `?col.ilike=` / `?col.gte=` / `?col.lte=` / `?q=`（跨 SearchFields 多欄 OR）。
+
+- **CRUD**：`GET /{path}`（列表）、`GET /{path}/:id`（單筆）、`POST /{path}`、`PUT /{path}/:id`、`DELETE /{path}/:id`（軟刪除）。
+- **唯讀**：僅 `GET` 列表 + 單筆（view / `_his` / `_past` / `log_` / `ftp_`）。
+
+
+### 11.1 ITS 業務（67 張）
+
+| 資源表 | 路徑 | 讀寫 | 主鍵 | `q` 搜尋欄 | 精確過濾欄（`?欄=值`）|
+|---|---|---|---|---|---|
+| `its_biz_apppublish` | `/its-biz-apppublish` | CRUD | `id` | `sys_org_code`, `version_code`, `user_name` | `sys_org_code`, `status` |
+| `its_biz_assets_assetsserial_his` | `/its-biz-assets-assetsserial-his` | 唯讀 | `id` | `sys_org_code` | `sys_org_code` |
+| `its_biz_assets_export_request` | `/its-biz-assets-export-request` | CRUD | `id` | `status_code`, `sys_org_code` | `sys_org_code` |
+| `its_biz_assets_repair` | `/its-biz-assets-repair` | CRUD | `id` | `job_code`, `return_job_code`, `rma_no`, `rma_his_no` | `store_code`, `sys_org_code`, `class_code` |
+| `its_biz_assets_repair_circulation` | `/its-biz-assets-repair-circulation` | CRUD | `id` | `sys_org_code` | `sys_org_code` |
+| `its_biz_assets_stock_d` | `/its-biz-assets-stock-d` | CRUD | `id` | `store_code`, `store_name`, `dept_name`, `belong_dpt_name` | `store_code`, `sys_org_code`, `class_code`, `sup_cd` |
+| `its_biz_assets_stock_d_inv_stock` | `/its-biz-assets-stock-d-inv-stock` | CRUD | `id` | `store_code`, `store_name`, `dept_name`, `belong_dpt_name` | `store_code`, `sys_org_code`, `class_code` |
+| `its_biz_assets_stock_h` | `/its-biz-assets-stock-h` | CRUD | `id` | `store_code`, `store_name`, `dept_name`, `belong_dpt_name` | `store_code`, `sys_org_code`, `class_code`, `sup_cd` |
+| `its_biz_assets_stock_h_snapshot` | `/its-biz-assets-stock-h-snapshot` | CRUD | `id` | `store_code`, `store_name`, `dept_name`, `belong_dpt_name` | `store_code`, `sys_org_code`, `class_code` |
+| `its_biz_assets_stock_holder` | `/its-biz-assets-stock-holder` | CRUD | `id` | `store_code`, `store_name`, `dept_name`, `belong_dpt_name` | `store_code`, `sys_org_code`, `class_code` |
+| `its_biz_assets_stock_trans_d` | `/its-biz-assets-stock-trans-d` | CRUD | `id` | `sender_org_code`, `sender_org_name`, `sender_user_name`, `receiver_org_code` | `store_code`, `sys_org_code` |
+| `its_biz_assets_stock_trans_h` | `/its-biz-assets-stock-trans-h` | CRUD | `id` | `sender_org_code`, `sender_org_name`, `sender_user_name`, `receiver_org_code` | `sys_org_code` |
+| `its_biz_assign` | `/its-biz-assign` | CRUD | `id` | `storecode`, `makercode`, `sys_org_code` | `sys_org_code`, `storecode`, `handletype`, `makercode` |
+| `its_biz_auto_returnvisit_line` | `/its-biz-auto-returnvisit-line` | CRUD | `id` | `fixname`, `jobcode`, `sys_org_code` | `sys_org_code`, `jobcode` |
+| `its_biz_circulation` | `/its-biz-circulation` | CRUD | `id` | `jobcode`, `subjobcode`, `storecode`, `makercode` | `sys_org_code`, `jobcode`, `storecode`, `makercode`, `create_by`, `update_by` |
+| `its_biz_delivery_order_header` | `/its-biz-delivery-order-header` | CRUD | `id` | `department_name`, `customer_name`, `zip_code`, `status_code` | — |
+| `its_biz_delivery_order_line` | `/its-biz-delivery-order-line` | CRUD | `id` | `material_code`, `description_name`, `part_no`, `receiver_org_code` | `receiver_org_code` |
+| `its_biz_designate_org` | `/its-biz-designate-org` | CRUD | `id` | `user_org_code`, `designate_org_code`, `sys_org_code` | `sys_org_code`, `user_org_code`, `designate_org_code` |
+| `its_biz_downfile` | `/its-biz-downfile` | CRUD | `id` | `filename`, `fullfilename`, `sys_org_code` | `sys_org_code` |
+| `its_biz_job` | `/its-biz-job` | CRUD | `id` | `jobcode`, `storecode`, `assetscode`, `assetsname` | `sys_org_code`, `state`, `jobtype`, `jobcode`, `storecode`, `assetscode`, `classcode`, `create_by` |
+| `its_biz_job_assets` | `/its-biz-job-assets` | CRUD | `id` | `jobcode`, `assets_name`, `class_name`, `sys_org_code` | `sys_org_code`, `jobcode` |
+| `its_biz_job_circulation` | `/its-biz-job-circulation` | CRUD | `id` | `assetscode`, `assetsname`, `labelname`, `device_no` | `jobtype`, `jobcode`, `storemanager`, `assetscode`, `classcode`, `classcode1`, `classcode2`, `classcode3` |
+| `its_biz_job_downfile` | `/its-biz-job-downfile` | CRUD | `id` | `org_code`, `filename`, `fullfilename`, `sys_org_code` | `sys_org_code` |
+| `its_biz_job_report` | `/its-biz-job-report` | CRUD | `id` | `storecode`, `chargename`, `device_no`, `makercode` | `jobtype`, `jobcode`, `storecode`, `makercode`, `storemanager`, `assetscode`, `classcode`, `classcode1` |
+| `its_biz_job_report_past` | `/its-biz-job-report-past` | 唯讀 | `id` | `storecode`, `chargename`, `device_no`, `makercode` | `jobtype`, `jobcode`, `storecode`, `makercode`, `storemanager`, `assetscode`, `classcode`, `classcode1` |
+| `its_biz_job_report_rcpt` | `/its-biz-job-report-rcpt` | CRUD | `id` | `jobcode`, `subjobcode`, `storecode`, `assetscode` | `jobtype`, `jobcode`, `storecode`, `storemanager`, `assetscode`, `classcode`, `classcode1`, `classcode2` |
+| `its_biz_job_starbucks` | `/its-biz-job-starbucks` | CRUD | `id` | `title`, `store_code`, `store_name`, `service_name` | `store_code`, `sys_org_code` |
+| `its_biz_job_view` | `/its-biz-job-view` | 唯讀 | `id` | `jobcode`, `subjobcode`, `storecode`, `assetscode` | `jobtype`, `jobcode`, `storecode`, `storemanager`, `assetscode`, `classcode`, `classcode1`, `classcode2` |
+| `its_biz_job_view_past` | `/its-biz-job-view-past` | 唯讀 | `id` | `jobcode`, `subjobcode`, `storecode`, `assetscode` | `jobtype`, `jobcode`, `storecode`, `storemanager`, `assetscode`, `classcode`, `classcode1`, `classcode2` |
+| `its_biz_message_to_service` | `/its-biz-message-to-service` | CRUD | `id` | `jobcode`, `sys_org_code` | `sys_org_code`, `jobcode` |
+| `its_biz_mntnnc` | `/its-biz-mntnnc` | CRUD | `id` | `planname`, `storecode`, `classcode`, `makercode` | `sys_org_code`, `jobtype`, `storecode`, `classcode`, `makercode`, `follower`, `supervise`, `manager` |
+| `its_biz_mntnnc_plan` | `/its-biz-mntnnc-plan` | CRUD | `id` | `plancode`, `planname`, `storecode`, `storename` | `sys_org_code`, `jobtype`, `storecode`, `classcode`, `makercode`, `follower` |
+| `its_biz_mntnnc_plan_store` | `/its-biz-mntnnc-plan-store` | CRUD | `id` | `plancode`, `storecode`, `storename`, `sys_org_code` | `sys_org_code` |
+| `its_biz_mntnnc_view` | `/its-biz-mntnnc-view` | 唯讀 | `id` | `storecode`, `classcode`, `makercode`, `plancode` | `sys_org_code`, `jobtype`, `storecode`, `classcode`, `makercode`, `follower`, `supervise`, `manager` |
+| `its_biz_notice` | `/its-biz-notice` | CRUD | `id` | `noticeid`, `title`, `sys_org_code` | `sys_org_code`, `create_by`, `publisher` |
+| `its_biz_notice_confirm` | `/its-biz-notice-confirm` | CRUD | `id` | `noticeid`, `title`, `username`, `sys_org_code` | `sys_org_code`, `publisher`, `confirmer` |
+| `its_biz_notice_user` | `/its-biz-notice-user` | CRUD | `id` | `noticeid`, `username`, `realname`, `sys_org_code` | `sys_org_code` |
+| `its_biz_partscharge` | `/its-biz-partscharge` | CRUD | `id` | `jobcode`, `subjobcode`, `receiptcode`, `chargecode` | `sys_org_code`, `jobcode`, `chargecode`, `chargeclass` |
+| `its_biz_partscharge_his` | `/its-biz-partscharge-his` | 唯讀 | `id` | `jobcode`, `subjobcode`, `receiptcode`, `chargecode` | `sys_org_code`, `jobcode`, `chargeclass` |
+| `its_biz_partscharge_past` | `/its-biz-partscharge-past` | 唯讀 | `id` | `jobcode`, `subjobcode`, `receiptcode`, `chargecode` | `sys_org_code`, `jobcode`, `chargecode`, `chargeclass` |
+| `its_biz_proj_tpl_asset` | `/its-biz-proj-tpl-asset` | CRUD | `id` | `sys_org_code`, `template_no`, `asset_no`, `asset_name` | `sys_org_code` |
+| `its_biz_proj_tpl_checklist` | `/its-biz-proj-tpl-checklist` | CRUD | `id` | `sys_org_code`, `template_no`, `no` | `sys_org_code` |
+| `its_biz_proj_tpl_fields` | `/its-biz-proj-tpl-fields` | CRUD | `id` | `sys_org_code`, `template_no`, `task_no`, `phase_no` | `sys_org_code` |
+| `its_biz_project_asset` | `/its-biz-project-asset` | CRUD | `id` | `sys_org_code`, `template_no`, `project_no`, `asset_no` | `sys_org_code` |
+| `its_biz_project_checklist` | `/its-biz-project-checklist` | CRUD | `id` | `sys_org_code`, `template_no`, `project_no`, `check_no` | `sys_org_code` |
+| `its_biz_project_detail` | `/its-biz-project-detail` | CRUD | `id` | `sys_org_code`, `project_no`, `project_name`, `store_code` | `store_code`, `sys_org_code` |
+| `its_biz_project_detail_fields` | `/its-biz-project-detail-fields` | CRUD | `id` | `sys_org_code`, `template_no`, `project_no`, `store_code` | `store_code`, `sys_org_code` |
+| `its_biz_project_head` | `/its-biz-project-head` | CRUD | `id` | `sys_org_code`, `template_no`, `project_no`, `project_name` | `store_code`, `sys_org_code` |
+| `its_biz_project_sn_asset` | `/its-biz-project-sn-asset` | CRUD | `id` | `sys_org_code`, `project_no`, `asset_no`, `asset_name` | `sys_org_code` |
+| `its_biz_project_template` | `/its-biz-project-template` | CRUD | `id` | `sys_org_code`, `template_no`, `template_name`, `phase_name` | `sys_org_code`, `create_by` |
+| `its_biz_pushmsg` | `/its-biz-pushmsg` | CRUD | `id` | `sys_org_code`, `title`, `maker_code`, `user_name` | `sys_org_code`, `status`, `maker_code` |
+| `its_biz_receipt` | `/its-biz-receipt` | CRUD | `id` | `jobcode`, `subjobcode`, `receiptcode`, `work_report_no` | `sys_org_code`, `jobcode` |
+| `its_biz_receipt_past` | `/its-biz-receipt-past` | 唯讀 | `id` | `jobcode`, `subjobcode`, `receiptcode`, `work_report_no` | `sys_org_code`, `jobcode` |
+| `its_biz_returnvisit` | `/its-biz-returnvisit` | CRUD | `id` | `jobcode`, `returnvisitcode`, `sys_org_code` | `sys_org_code`, `jobcode`, `returnvisitclass` |
+| `its_biz_subjob` | `/its-biz-subjob` | CRUD | `id` | `jobcode`, `subjobcode`, `storecode`, `makercode` | `sys_org_code`, `state`, `jobcode`, `storecode`, `handletype`, `makercode`, `engineer`, `satis_tip_service` |
+| `its_biz_supplier_assets` | `/its-biz-supplier-assets` | CRUD | `id` | `tracking_no`, `material_code`, `serial_no`, `store_code` | `store_code`, `sys_org_code`, `store_area` |
+| `its_biz_supplier_assets_summary_v` | `/its-biz-supplier-assets-summary-v` | 唯讀 | `id` | `sys_org_code` | `sys_org_code` |
+| `its_biz_supplier_dtc_area` | `/its-biz-supplier-dtc-area` | CRUD | `id` | `supplier_org_code`, `dtc_org_code`, `sys_org_code` | `sys_org_code`, `supplier_org_code`, `dtc_org_code` |
+| `its_biz_supplier_service_area` | `/its-biz-supplier-service-area` | CRUD | `id` | `supplier_org_code`, `area_org_code`, `sys_org_code` | `sys_org_code`, `supplier_org_code`, `area_org_code` |
+| `its_biz_sync_status` | `/its-biz-sync-status` | CRUD | `id` | `sys_org_code` | `sys_org_code` |
+| `its_biz_sync_subjob_if` | `/its-biz-sync-subjob-if` | CRUD | `id` | `store_no`, `wo_name`, `supplier_no`, `reason_code` | `sys_org_code`, `jobtype` |
+| `its_biz_sys` | `/its-biz-sys` | CRUD | `id` | `store_group_org_code`, `warehouse_root_org_code`, `sys_org_code` | `sys_org_code` |
+| `its_biz_task` | `/its-biz-task` | CRUD | `id` | `task_name`, `task_code`, `storecode`, `assetscode` | `sys_org_code`, `jobtype`, `storecode`, `assetscode`, `classcode`, `handletype`, `makercode` |
+| `its_biz_task_assets` | `/its-biz-task-assets` | CRUD | `id` | `task_code`, `assets_name`, `class_name`, `sys_org_code` | `sys_org_code` |
+| `its_biz_tel_kpi` | `/its-biz-tel-kpi` | CRUD | `id` | `sys_org_code` | `sys_org_code` |
+| `its_biz_user_online_status` | `/its-biz-user-online-status` | CRUD | `id` | `username`, `realname`, `sys_org_code` | `sys_org_code` |
+| `its_biz_user_performance` | `/its-biz-user-performance` | CRUD | `id` | `sys_org_code`, `user_code`, `user_name`, `dept_no` | `sys_org_code` |
+
+### 11.2 ITS 主檔（12 張）
+
+| 資源表 | 路徑 | 讀寫 | 主鍵 | `q` 搜尋欄 | 精確過濾欄（`?欄=值`）|
+|---|---|---|---|---|---|
+| `its_mst_assets_bom` | `/its-mst-assets-bom` | CRUD | `id` | `sys_org_code`, `parent_assets_name`, `child_assets_name` | `sys_org_code` |
+| `its_mst_bi_certificate` | `/its-mst-bi-certificate` | CRUD | `id` | `store_code`, `store_name`, `social_credit_code`, `certificate_no` | `store_code`, `sys_org_code` |
+| `its_mst_bi_contract` | `/its-mst-bi-contract` | CRUD | `id` | `store_code`, `store_name`, `contract_no`, `sys_org_code` | `store_code`, `sys_org_code` |
+| `its_mst_bi_contract_detail` | `/its-mst-bi-contract-detail` | CRUD | `id` | `sys_org_code` | `sys_org_code` |
+| `its_mst_calendar` | `/its-mst-calendar` | CRUD | `id` | `sys_org_code` | `sys_org_code` |
+| `its_mst_charge` | `/its-mst-charge` | CRUD | `id` | `makercode`, `chargecode`, `chargename`, `sys_org_code` | `sys_org_code`, `state`, `jobtype`, `makercode`, `chargeclass` |
+| `its_mst_common_refs` | `/its-mst-common-refs` | CRUD | `id` | `sys_org_code`, `title` | `sys_org_code` |
+| `its_mst_export_fields` | `/its-mst-export-fields` | CRUD | `id` | `username`, `sys_org_code` | `sys_org_code` |
+| `its_mst_quick_enter` | `/its-mst-quick-enter` | CRUD | `id` | `quick_title_level1`, `quick_title_level2`, `quick_title_level3`, `knowledge` | `sys_org_code` |
+| `its_mst_quick_enter_tree` | `/its-mst-quick-enter-tree` | CRUD | `id` | `code`, `name`, `pcode`, `quick_title_level1` | — |
+| `its_mst_user` | `/its-mst-user` | CRUD | `id` | `typecode`, `username`, `sys_org_code` | `sys_org_code` |
+| `its_mst_ware_house` | `/ware-houses` | CRUD | `id` | `ware_house_code`, `ware_house_name`, `person`, `address` | `business_no` |
+
+### 11.3 SSP 業務（48 張）
+
+| 資源表 | 路徑 | 讀寫 | 主鍵 | `q` 搜尋欄 | 精確過濾欄（`?欄=值`）|
+|---|---|---|---|---|---|
+| `ssp_biz_asset_count_plan` | `/ssp-biz-asset-count-plan` | CRUD | `id` | `store_code`, `status_code`, `requestor_org_code`, `approver_org_code` | `store_code`, `sys_org_code`, `counter`, `count_dept`, `count_reviewer`, `count_review_dept`, `plan_creater`, `plan_create_dept` |
+| `ssp_biz_asset_count_plan_detail` | `/ssp-biz-asset-count-plan-detail` | CRUD | `id` | `store_code`, `status_code`, `assets_code`, `assets_name` | `store_code`, `sys_org_code` |
+| `ssp_biz_asset_trans_req` | `/ssp-biz-asset-trans-req` | CRUD | `id` | `store_code`, `requestor_org_code`, `approver_org_code`, `dealer_org_code` | `store_code`, `sys_org_code` |
+| `ssp_biz_assets_info` | `/ssp-biz-assets-info` | CRUD | `id` | `store_code`, `status_code`, `assets_code`, `assets_name` | `store_code`, `sys_org_code`, `dept` |
+| `ssp_biz_assets_inv_diff` | `/ssp-biz-assets-inv-diff` | CRUD | `id` | `store_code`, `store_name`, `status_code`, `dept_name` | `store_code`, `sys_org_code`, `class_code`, `assets_cd`, `under_guarantee`, `out_guarantee1`, `out_guarantee2`, `sup_cd` |
+| `ssp_biz_assets_inv_plan` | `/ssp-biz-assets-inv-plan` | CRUD | `id` | `store_code`, `status_code`, `inv_no`, `requestor_org_code` | `store_code`, `sys_org_code`, `inv_dpt`, `inv_class`, `inv_assets_cd` |
+| `ssp_biz_assets_inv_scan` | `/ssp-biz-assets-inv-scan` | CRUD | `id` | `store_code`, `store_name`, `status_code`, `dept_name` | `store_code`, `sys_org_code`, `class_code`, `assets_cd`, `under_guarantee`, `out_guarantee1`, `out_guarantee2`, `sup_cd` |
+| `ssp_biz_assets_inv_stock` | `/ssp-biz-assets-inv-stock` | CRUD | `id` | `store_code`, `store_name`, `status_code`, `dept_name` | `store_code`, `sys_org_code`, `class_code`, `assets_cd`, `under_guarantee`, `out_guarantee1`, `out_guarantee2`, `sup_cd` |
+| `ssp_biz_assets_reg_info` | `/ssp-biz-assets-reg-info` | CRUD | `id` | `store_code`, `store_name`, `status_code`, `assets_name` | `store_code`, `sys_org_code`, `class_code`, `assets_cd`, `under_guarantee`, `out_guarantee1`, `out_guarantee2`, `sup_cd` |
+| `ssp_biz_assets_reg_info_temp` | `/ssp-biz-assets-reg-info-temp` | CRUD | `id` | `store_code`, `store_name`, `status_code`, `assets_name` | `store_code`, `sys_org_code`, `class_code`, `assets_cd`, `under_guarantee`, `out_guarantee1`, `out_guarantee2`, `sup_cd` |
+| `ssp_biz_assets_reg_inv` | `/ssp-biz-assets-reg-inv` | CRUD | `id` | `store_code`, `store_name`, `dept_name`, `belong_dpt_name` | `store_code`, `sys_org_code`, `class_code` |
+| `ssp_biz_assets_reg_inv_h` | `/ssp-biz-assets-reg-inv-h` | CRUD | `id` | `store_code`, `store_name`, `dept_name`, `inv_no` | `store_code`, `sys_org_code` |
+| `ssp_biz_assets_reg_inv_s` | `/ssp-biz-assets-reg-inv-s` | CRUD | `id` | `inv_no`, `inv_name`, `sys_org_code` | `sys_org_code` |
+| `ssp_biz_assets_reg_route` | `/ssp-biz-assets-reg-route` | CRUD | `id` | `project_no`, `store_code`, `store_name`, `status_code` | `store_code`, `sys_org_code`, `class_code`, `assets_cd`, `under_guarantee`, `out_guarantee1`, `out_guarantee2`, `sup_cd` |
+| `ssp_biz_assets_reg_route_bak` | `/ssp-biz-assets-reg-route-bak` | CRUD | `id` | `project_no`, `store_code`, `store_name`, `status_code` | `store_code`, `sys_org_code`, `class_code`, `assets_cd`, `under_guarantee`, `out_guarantee1`, `out_guarantee2`, `sup_cd` |
+| `ssp_biz_assets_trans_info` | `/ssp-biz-assets-trans-info` | CRUD | `id` | `store_code`, `status_code`, `requestor_org_code`, `approver_org_code` | `store_code`, `sys_org_code`, `assets_cd`, `handle_dept` |
+| `ssp_biz_bill` | `/ssp-biz-bill` | CRUD | `id` | `sys_org_code`, `status_code`, `requestor_org_code`, `store_code` | `store_code`, `sys_org_code`, `requestor`, `dealer` |
+| `ssp_biz_cctv_copy_rec` | `/ssp-biz-cctv-copy-rec` | CRUD | `id` | `store_code`, `status_code`, `requestor_org_code`, `approver_org_code` | `store_code`, `sys_org_code` |
+| `ssp_biz_cs_damage` | `/ssp-biz-cs-damage` | CRUD | `id` | `store_code`, `status_code`, `requestor_org_code`, `approver_org_code` | `store_code`, `sys_org_code` |
+| `ssp_biz_dep_feedback` | `/ssp-biz-dep-feedback` | CRUD | `id` | `store_code`, `requestor_org_code`, `approver_org_code`, `dealer_org_code` | `store_code`, `sys_org_code` |
+| `ssp_biz_dep_feedback_detail` | `/ssp-biz-dep-feedback-detail` | CRUD | `id` | `lotno`, `prd_name` | — |
+| `ssp_biz_emplye_info` | `/ssp-biz-emplye-info` | CRUD | `id` | `store_code`, `requestor_org_code`, `approver_org_code`, `dealer_org_code` | `store_code`, `sys_org_code` |
+| `ssp_biz_emplye_work_exp` | `/ssp-biz-emplye-work-exp` | CRUD | `id` | `companyname`, `store_code`, `requestor_org_code`, `approver_org_code` | `store_code`, `sys_org_code` |
+| `ssp_biz_freshness_manage` | `/ssp-biz-freshness-manage` | CRUD | `id` | `store_code`, `status_code`, `bar_code`, `name` | `store_code`, `sys_org_code`, `status` |
+| `ssp_biz_government_visit` | `/ssp-biz-government-visit` | CRUD | `id` | `store_code`, `status_code`, `check_type_code`, `enforcement_type_code` | `store_code`, `sys_org_code` |
+| `ssp_biz_high_sales_regist` | `/ssp-biz-high-sales-regist` | CRUD | `id` | `store_code`, `status_code`, `high_sales_source_code`, `product_category_code` | `store_code`, `sys_org_code`, `registrant` |
+| `ssp_biz_hot_box_bread_picture` | `/ssp-biz-hot-box-bread-picture` | CRUD | `id` | `store_code`, `status_code`, `manage_name`, `requestor_org_code` | `store_code`, `sys_org_code` |
+| `ssp_biz_inventory_manage` | `/ssp-biz-inventory-manage` | CRUD | `id` | `store_code`, `status_code`, `requestor_org_code`, `approver_org_code` | `store_code`, `sys_org_code`, `sender`, `sender_dept`, `receiver`, `receive_dept`, `handler`, `handle_dept` |
+| `ssp_biz_inventory_manage_detail` | `/ssp-biz-inventory-manage-detail` | CRUD | `id` | `store_code`, `status_code`, `assets_code`, `assets_name` | `store_code`, `sys_org_code` |
+| `ssp_biz_mkt_gift_daysum` | `/ssp-biz-mkt-gift-daysum` | CRUD | `id` | `sys_org_code`, `store_code`, `store_name`, `code` | `store_code`, `sys_org_code`, `code` |
+| `ssp_biz_mkt_gift_manage` | `/ssp-biz-mkt-gift-manage` | CRUD | `id` | `sys_org_code`, `store_code`, `code` | `store_code`, `sys_org_code`, `code`, `create_by` |
+| `ssp_biz_mkt_gift_stock` | `/ssp-biz-mkt-gift-stock` | CRUD | `id` | `sys_org_code`, `store_code`, `code`, `name` | `store_code`, `sys_org_code`, `class_code`, `vendor_code` |
+| `ssp_biz_order_d` | `/ssp-biz-order-d` | CRUD | `id` | `sys_org_code`, `code`, `name` | `sys_org_code`, `code` |
+| `ssp_biz_order_daigou` | `/ssp-biz-order-daigou` | CRUD | `id` | `sys_org_code`, `store_code` | `store_code`, `sys_org_code` |
+| `ssp_biz_order_feedback` | `/ssp-biz-order-feedback` | CRUD | `id` | `sys_org_code` | `sys_org_code` |
+| `ssp_biz_order_h` | `/ssp-biz-order-h` | CRUD | `id` | `sys_org_code`, `status_code`, `store_code`, `requestor_org_code` | `store_code`, `sys_org_code`, `requestor`, `approver` |
+| `ssp_biz_ordervendor_d` | `/ssp-biz-ordervendor-d` | CRUD | `id` | `sys_org_code`, `store_code`, `vendor_code`, `vendor_name` | `store_code`, `sys_org_code`, `status`, `vendor_code` |
+| `ssp_biz_pb_prd_cpm` | `/ssp-biz-pb-prd-cpm` | CRUD | `id` | `store_code`, `requestor_org_code`, `approver_org_code`, `dealer_org_code` | `store_code`, `sys_org_code` |
+| `ssp_biz_staff_safe_emergency` | `/ssp-biz-staff-safe-emergency` | CRUD | `id` | `store_code`, `status_code`, `emergency_type_code`, `requestor_org_code` | `store_code`, `sys_org_code` |
+| `ssp_biz_store_point` | `/ssp-biz-store-point` | CRUD | `id` | `sys_org_code`, `store_code`, `store_name`, `point_code` | `store_code`, `sys_org_code`, `point_code` |
+| `ssp_biz_store_safe_risk` | `/ssp-biz-store-safe-risk` | CRUD | `id` | `store_code`, `status_code`, `risk_place_code`, `risk_prob_code` | `store_code`, `sys_org_code` |
+| `ssp_biz_task_d` | `/ssp-biz-task-d` | CRUD | `id` | `sys_org_code` | `sys_org_code` |
+| `ssp_biz_task_def_d` | `/ssp-biz-task-def-d` | CRUD | `id` | `sys_org_code` | `sys_org_code` |
+| `ssp_biz_task_def_h` | `/ssp-biz-task-def-h` | CRUD | `id` | `sys_org_code`, `status_code` | `sys_org_code`, `task_follow_users`, `task_executor` |
+| `ssp_biz_task_follow_users` | `/ssp-biz-task-follow-users` | CRUD | `id` | `username`, `sys_org_code` | `sys_org_code` |
+| `ssp_biz_task_h` | `/ssp-biz-task-h` | CRUD | `id` | `sys_org_code`, `status_code` | `sys_org_code`, `task_executor` |
+| `ssp_biz_wkc_order` | `/ssp-biz-wkc-order` | CRUD | `id` | `store_code`, `requestor_org_code`, `approver_org_code`, `dealer_org_code` | `store_code`, `sys_org_code`, `prd_code` |
+| `ssp_biz_wkc_order_sum` | `/ssp-biz-wkc-order-sum` | CRUD | `id` | `store_code`, `requestor_org_code`, `approver_org_code`, `dealer_org_code` | `store_code`, `sys_org_code` |
+
+### 11.4 SSP 主檔（29 張）
+
+| 資源表 | 路徑 | 讀寫 | 主鍵 | `q` 搜尋欄 | 精確過濾欄（`?欄=值`）|
+|---|---|---|---|---|---|
+| `ssp_mst_assets` | `/ssp-mst-assets` | CRUD | `id` | `sys_org_code`, `assets_name`, `englishname`, `labelname` | `sys_org_code`, `class_code`, `sup_cd`, `maker_cd` |
+| `ssp_mst_assets_class` | `/ssp-mst-assets-class` | CRUD | `id` | `sys_org_code`, `pcode`, `code`, `name` | `sys_org_code` |
+| `ssp_mst_assets_maker` | `/ssp-mst-assets-maker` | CRUD | `id` | `sys_org_code`, `code`, `name`, `shortname` | `sys_org_code`, `status`, `jobtype`, `classcode`, `handletype` |
+| `ssp_mst_assets_match_error` | `/ssp-mst-assets-match-error` | CRUD | `id` | `assets_name`, `belong_dpt_name`, `store_code`, `store_name` | `store_code`, `sys_org_code` |
+| `ssp_mst_assets_match_fa` | `/ssp-mst-assets-match-fa` | CRUD | `id` | `assets_name`, `fa_assets_name`, `fa_assets_name2`, `fa_assets_name3` | `sys_org_code`, `assets_cd` |
+| `ssp_mst_assets_org_guarantee` | `/ssp-mst-assets-org-guarantee` | CRUD | `id` | `org_code`, `sys_org_code` | `sys_org_code`, `org_code`, `assets_cd` |
+| `ssp_mst_assets_ph` | `/ssp-mst-assets-ph` | CRUD | `id` | `sys_org_code`, `classcode`, `pcode`, `code` | `sys_org_code`, `status`, `classcode` |
+| `ssp_mst_assets_price` | `/ssp-mst-assets-price` | CRUD | `id` | `dept_code`, `sys_org_code` | `sys_org_code`, `state`, `dept_code`, `assets_cd` |
+| `ssp_mst_assets_refs` | `/ssp-mst-assets-refs` | CRUD | `id` | `sys_org_code`, `title` | `sys_org_code` |
+| `ssp_mst_assets_vendor` | `/ssp-mst-assets-vendor` | CRUD | `id` | `sys_org_code`, `code`, `name`, `short_name` | `sys_org_code`, `supclass` |
+| `ssp_mst_class` | `/ssp-mst-class` | CRUD | `id` | `sys_org_code`, `pcode`, `code`, `name` | `sys_org_code` |
+| `ssp_mst_consumable` | `/ssp-mst-consumable` | CRUD | `id` | `sys_org_code`, `code`, `name`, `class_code` | `sys_org_code`, `class_code`, `vendor_code` |
+| `ssp_mst_custom_depart` | `/ssp-mst-custom-depart` | CRUD | `id` | `sys_org_code`, `pcode`, `code`, `name` | `sys_org_code`, `depart_store`, `depart_supplier`, `depart_service` |
+| `ssp_mst_data_sync_sys` | `/ssp-mst-data-sync-sys` | CRUD | `id` | `sys_org_code` | `sys_org_code` |
+| `ssp_mst_freshness_goods` | `/ssp-mst-freshness-goods` | CRUD | `id` | `store_code`, `status_code`, `item_code`, `name` | `store_code`, `sys_org_code`, `store_id` |
+| `ssp_mst_gift` | `/ssp-mst-gift` | CRUD | `id` | `sys_org_code`, `code`, `name`, `class_code` | `sys_org_code`, `class_code` |
+| `ssp_mst_hs_registrant` | `/ssp-mst-hs-registrant` | CRUD | `id` | `registrant_code`, `registrant_name` | — |
+| `ssp_mst_mailcfg` | `/ssp-mst-mailcfg` | CRUD | `id` | `sys_org_code`, `dept_code` | `sys_org_code`, `dept_code` |
+| `ssp_mst_problemtype` | `/ssp-mst-problemtype` | CRUD | `id` | `type_code`, `type_name` | — |
+| `ssp_mst_store` | `/ssp-mst-store` | CRUD | `id` | `store_code`, `store_name`, `settle_company_code` | `store_code`, `state`, `jobtype`, `supervise`, `manager`, `district_manager`, `district_director`, `parent_depart` |
+| `ssp_mst_store_class` | `/ssp-mst-store-class` | CRUD | `id` | `sys_org_code`, `pcode`, `code`, `name` | `sys_org_code` |
+| `ssp_mst_store_point` | `/ssp-mst-store-point` | CRUD | `id` | `sys_org_code`, `store_code`, `store_name`, `point_code` | `store_code`, `sys_org_code` |
+| `ssp_mst_store_temp` | `/ssp-mst-store-temp` | CRUD | `id` | `store_code`, `store_name`, `settle_company_code` | `store_code`, `state`, `jobtype`, `supervise`, `manager`, `district_manager`, `district_director`, `parent_depart` |
+| `ssp_mst_sync_assets` | `/ssp-mst-sync-assets` | CRUD | `id` | `sys_org_code` | `sys_org_code` |
+| `ssp_mst_sync_assets_if` | `/ssp-mst-sync-assets-if` | CRUD | `id` | `business_classification_code`, `business_classification_name`, `sub_classification_code`, `sub_classification_name` | `sys_org_code` |
+| `ssp_mst_sync_assets_if_it` | `/ssp-mst-sync-assets-if-it` | CRUD | `id` | `business_classification_code`, `business_classification_name`, `sub_classification_code`, `sub_classification_name` | `sys_org_code` |
+| `ssp_mst_sync_store` | `/ssp-mst-sync-store` | CRUD | `id` | `sys_org_code` | `sys_org_code` |
+| `ssp_mst_sync_store_if` | `/ssp-mst-sync-store-if` | CRUD | `id` | `store_name`, `store_type_code`, `shop_manage_type_code`, `shop_join_type_code` | `sys_org_code` |
+| `ssp_mst_vendor` | `/ssp-mst-vendor` | CRUD | `id` | `sys_org_code`, `code`, `name` | `sys_org_code` |
+
+### 11.5 SRM 業務（6 張）
+
+| 資源表 | 路徑 | 讀寫 | 主鍵 | `q` 搜尋欄 | 精確過濾欄（`?欄=值`）|
+|---|---|---|---|---|---|
+| `srm_biz_order_d` | `/srm-biz-order-d` | CRUD | `id` | `sys_org_code`, `code`, `name` | `sys_org_code` |
+| `srm_biz_order_daigou` | `/srm-biz-order-daigou` | CRUD | `id` | `sys_org_code`, `store_code` | `store_code`, `sys_org_code` |
+| `srm_biz_order_feedback` | `/srm-biz-order-feedback` | CRUD | `id` | `sys_org_code` | `sys_org_code` |
+| `srm_biz_order_h` | `/srm-biz-order-h` | CRUD | `id` | `sys_org_code`, `order_no`, `project_name`, `status_code` | `sys_org_code`, `class_code`, `requestor`, `order_org_code`, `approver`, `deliver`, `receiver` |
+| `srm_biz_order_if_d` | `/srm-biz-order-if-d` | CRUD | `id` | `sys_org_code`, `code`, `name` | `sys_org_code` |
+| `srm_biz_order_if_h` | `/srm-biz-order-if-h` | CRUD | `id` | `sys_org_code`, `order_org_code`, `status_code`, `order_no` | `sys_org_code`, `order_org_code`, `requestor`, `supplier_code` |
+
+### 11.6 SRM 主檔（4 張）
+
+| 資源表 | 路徑 | 讀寫 | 主鍵 | `q` 搜尋欄 | 精確過濾欄（`?欄=值`）|
+|---|---|---|---|---|---|
+| `srm_mst_assets` | `/srm-mst-assets` | CRUD | `id` | `sys_org_code`, `assets_name`, `class_code`, `contract_code` | `sys_org_code`, `class_code`, `maker_cd`, `sup_cd`, `under_period_mkr`, `outof_period_mkr1`, `outof_period_mkr2` |
+| `srm_mst_contract` | `/srm-mst-contract` | CRUD | `id` | `contract_code`, `supplier_code`, `party_b_short_name`, `party_b_full_name` | `sys_org_code`, `class_code` |
+| `srm_mst_supplier` | `/srm-mst-supplier` | CRUD | `id` | `sys_org_code`, `code`, `name`, `short_name` | `sys_org_code`, `supclass` |
+| `srm_mst_supplier_class` | `/srm-mst-supplier-class` | CRUD | `id` | `sys_org_code`, `pcode`, `code`, `name` | `sys_org_code` |
+
+### 11.7 FRC（4 張）
+
+| 資源表 | 路徑 | 讀寫 | 主鍵 | `q` 搜尋欄 | 精確過濾欄（`?欄=值`）|
+|---|---|---|---|---|---|
+| `frc_biz_contract` | `/frc-biz-contract` | CRUD | `id` | `contract_no`, `store_name`, `sys_org_code` | `sys_org_code` |
+| `frc_biz_progress` | `/frc-biz-progress` | CRUD | `id` | `sys_org_code` | `sys_org_code`, `status` |
+| `frc_biz_progress_status` | `/frc-biz-progress-status` | CRUD | `id` | `sys_org_code` | `sys_org_code`, `status` |
+| `frc_biz_store_assess` | `/frc-biz-store-assess` | CRUD | `id` | `store_name`, `sys_org_code` | `sys_org_code` |
+
+### 11.8 其他（6 張）
+
+| 資源表 | 路徑 | 讀寫 | 主鍵 | `q` 搜尋欄 | 精確過濾欄（`?欄=值`）|
+|---|---|---|---|---|---|
+| `assets_info_view` | `/assets-info-view` | 唯讀 | `id` | `store_code`, `status_code`, `assets_name`, `englishname` | `store_code`, `sys_org_code`, `dept`, `under_guarantee`, `out_guarantee1`, `out_guarantee2`, `vendor_cd`, `maker_cd` |
+| `daily_manage_view` | `/daily-manage-view` | 唯讀 | `store_code` | `status_code` | `store_code`, `requestor`, `approver`, `dealer` |
+| `its_w_delivery_order_header_its` | `/its-w-delivery-order-header-its` | CRUD | `id` | `department_name`, `customer_name`, `zip_code`, `status_code` | — |
+| `its_w_delivery_order_line_its` | `/its-w-delivery-order-line-its` | CRUD | `id` | `material_code`, `description_name`, `part_no`, `wbs_code` | — |
+| `w_stock_purchase_hander_its` | `/w-stock-purchase-hander-its` | CRUD | `id` | `wbs_code`, `purchase_div_code`, `apply_user_name`, `customer_name` | — |
+| `w_stock_purchase_yanshou_its` | `/w-stock-purchase-yanshou-its` | CRUD | `id` | `fl_no`, `materiel_sap_name`, `materiel_sap_code` | — |
+
+### 11.9 系統 / 認證 / RBAC
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| POST | `/auth/login` | 登入取 access/refresh token（公開） |
+| POST | `/auth/refresh` | 以 refresh token 換新 access token（公開） |
+| DELETE | `/auth/logout` | 登出（撤銷 JTI） |
+| GET | `/auth/me` | 目前登入者身分 + 角色 + 權限 |
+| PUT | `/auth/change-password` | 變更密碼 |
+| GET | `/users` | 使用者列表（需 `users:read`） |
+| GET | `/users/:id` | 單一使用者 |
+| POST | `/users` | 建立使用者（需 `users:write`） |
+| PUT | `/users/:id` | 更新使用者 |
+| DELETE | `/users/:id` | 刪除使用者（需 `users:delete`） |
+| GET | `/roles` | 角色列表（需 `roles:read`） |
+| GET | `/permissions` | 權限列表（需 `permissions:read`） |
+
+### 11.10 工單 `its_biz_job` 非 CRUD 工作流（疊在 Generic CRUD 之上）
+
+| 方法 | 路徑 | 動作 | 狀態轉移 |
+|---|---|---|---|
+| POST | `/its-biz-job/:id/assign` | 派工 | {新建/2/3/6} → 3 |
+| POST | `/its-biz-job/:id/accept` | 接受 | 3 → 4 |
+| POST | `/its-biz-job/:id/reject` | 拒接 | 3 → 2 |
+| POST | `/its-biz-job/:id/report` | 完工回報 | 4 → 5 |
+| POST | `/its-biz-job/:id/settle` | 結算 | 5 → 6 |
+| POST | `/its-biz-job/:id/circulation` | 簽核（approve/reject） | {6,7} → 9 / 8 |
+| GET | `/its-biz-job/:id/circulations?jobcode=` | 流轉軌跡 | — |
