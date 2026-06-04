@@ -15,11 +15,13 @@ bin/
 coverage.*
 *.prof
 
-# ── 本機 .env（go run 讀 CWD 的 .env）──
-# 注意：.docker/.env.dev 與 .env.dev.example 為「刻意提交」的 dev 設定/範本，
-#       不會被下列規則命中（檔名為 .env.dev，非 .env）。
+# ── env 檔一律不進版控 ──
+# 本機 go run 讀 CWD 的 .env；compose 的 .docker/.env.*（含 dev 假密碼）也不提交。
+# 取得方式：複製團隊提供的範本，或依 .spec/SPEC.md §環境配置 自建。
 .env
 .env.local
+golang/.docker/.env.dev
+golang/.docker/.env.prod
 
 # ── 作業系統 / 編輯器 ──
 .DS_Store
