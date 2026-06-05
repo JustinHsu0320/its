@@ -1,4 +1,4 @@
-# .docker/docker-compose.dev.yml — ITS Backend 本地開發環境
+# .docker/docker-compose.dev.yml — OSS Backend 本地開發環境
 #
 # 一鍵起：PostgreSQL 18 主庫 + 唯讀副本（streaming replication）/ KeyDB / RabbitMQ
 #         + db-migrate + db-seed + api + scheduler + worker
@@ -9,7 +9,7 @@
 # 讀寫分離（對齊 docker-compose.prod.yml 的 DATABASE_URL / DATABASE_RO_URL 環境形狀）：
 #   - api 寫 → postgres-primary（RW）；讀 → postgres-replica（RO，streaming standby）。
 #   - 若副本不便啟動，可在本檔把 api 的 DATABASE_RO_URL 設為空字串 → 退回單庫（程式自動不掛 dbresolver）。
-name: its
+name: oss
 
 services:
 
@@ -20,8 +20,8 @@ services:
     build:
       context: .
       dockerfile: postgres/Dockerfile
-    image: its-postgres-primary
-    container_name: its-postgres-primary
+    image: oss-postgres-primary
+    container_name: oss-postgres-primary
     restart: unless-stopped
     env_file:
       - .env.dev
@@ -55,7 +55,7 @@ services:
   # ============================================
   postgres-replica:
     image: postgres:18-alpine
-    container_name: its-postgres-replica
+    container_name: oss-postgres-replica
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
@@ -98,7 +98,7 @@ services:
   # ============================================
   db-migrate:
     image: postgres:18-alpine
-    container_name: its-db-migrate
+    container_name: oss-db-migrate
     env_file:
       - .env.dev
     environment:
@@ -127,7 +127,7 @@ services:
   # ============================================
   db-seed:
     image: postgres:18-alpine
-    container_name: its-db-seed
+    container_name: oss-db-seed
     env_file:
       - .env.dev
     environment:
@@ -156,7 +156,7 @@ services:
   # ============================================
   keydb:
     image: eqalpha/keydb:latest
-    container_name: its-keydb
+    container_name: oss-keydb
     restart: unless-stopped
     command: keydb-server --appendonly yes
     volumes:
@@ -171,16 +171,16 @@ services:
 
   # ============================================
   # RabbitMQ（任務佇列；scheduler → worker）
-  # 注意：預設 guest 帳號僅限 localhost；跨容器連線改用 RABBITMQ_DEFAULT_USER 建立的 its 帳號。
-  # 管理介面：http://localhost:15672（its / itspassword）
+  # 注意：預設 guest 帳號僅限 localhost；跨容器連線改用 RABBITMQ_DEFAULT_USER 建立的 oss 帳號。
+  # 管理介面：http://localhost:15672（oss / osspassword）
   # ============================================
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
-    container_name: its-rabbitmq
+    container_name: oss-rabbitmq
     restart: unless-stopped
     environment:
-      RABBITMQ_DEFAULT_USER: its
-      RABBITMQ_DEFAULT_PASS: itspassword
+      RABBITMQ_DEFAULT_USER: oss
+      RABBITMQ_DEFAULT_PASS: osspassword
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     ports:
@@ -200,7 +200,7 @@ services:
     build:
       context: ..
       dockerfile: .docker/api/Dockerfile
-    container_name: its-api
+    container_name: oss-api
     restart: unless-stopped
     env_file:
       - .env.dev
@@ -208,7 +208,7 @@ services:
       - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres-primary:5432/${POSTGRES_DB}?sslmode=disable&client_encoding=UTF8
       - DATABASE_RO_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres-replica:5432/${POSTGRES_DB}?sslmode=disable&client_encoding=UTF8
       - KEYDB_ADDR=keydb:6379
-      - RABBITMQ_URL=amqp://its:itspassword@rabbitmq:5672/
+      - RABBITMQ_URL=amqp://oss:osspassword@rabbitmq:5672/
     ports:
       - "8080:8080"
     depends_on:
@@ -235,13 +235,13 @@ services:
     build:
       context: ..
       dockerfile: .docker/scheduler/Dockerfile
-    container_name: its-scheduler
+    container_name: oss-scheduler
     restart: unless-stopped
     env_file:
       - .env.dev
     environment:
       - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres-primary:5432/${POSTGRES_DB}?sslmode=disable&client_encoding=UTF8
-      - RABBITMQ_URL=amqp://its:itspassword@rabbitmq:5672/
+      - RABBITMQ_URL=amqp://oss:osspassword@rabbitmq:5672/
     depends_on:
       postgres-primary:
         condition: service_healthy
@@ -257,13 +257,13 @@ services:
     build:
       context: ..
       dockerfile: .docker/worker/Dockerfile
-    container_name: its-worker
+    container_name: oss-worker
     restart: unless-stopped
     env_file:
       - .env.dev
     environment:
       - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres-primary:5432/${POSTGRES_DB}?sslmode=disable&client_encoding=UTF8
-      - RABBITMQ_URL=amqp://its:itspassword@rabbitmq:5672/
+      - RABBITMQ_URL=amqp://oss:osspassword@rabbitmq:5672/
     depends_on:
       postgres-primary:
         condition: service_healthy

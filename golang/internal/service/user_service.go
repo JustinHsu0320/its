@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anti-projects/its-backend/internal/config"
-	"github.com/anti-projects/its-backend/internal/dto"
-	"github.com/anti-projects/its-backend/internal/model"
-	"github.com/anti-projects/its-backend/internal/repository"
+	"github.com/anti-projects/oss-backend/internal/config"
+	"github.com/anti-projects/oss-backend/internal/dto"
+	"github.com/anti-projects/oss-backend/internal/model"
+	"github.com/anti-projects/oss-backend/internal/repository"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 )

@@ -1,4 +1,4 @@
-module github.com/anti-projects/its-backend
+module github.com/anti-projects/oss-backend
 
 go 1.25.0
 

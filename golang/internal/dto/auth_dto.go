@@ -1,6 +1,6 @@
 package dto
 
-import "github.com/anti-projects/its-backend/internal/model"
+import "github.com/anti-projects/oss-backend/internal/model"
 
 // LoginRequest is the payload for POST /auth/login.
 //

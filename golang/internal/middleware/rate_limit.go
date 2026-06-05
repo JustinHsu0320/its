@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/anti-projects/its-backend/pkg/response"
+	"github.com/anti-projects/oss-backend/pkg/response"
 	"github.com/gin-gonic/gin"
 )
 

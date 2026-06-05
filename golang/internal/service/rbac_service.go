@@ -3,8 +3,8 @@ package service
 import (
 	"context"
 
-	"github.com/anti-projects/its-backend/internal/model"
-	"github.com/anti-projects/its-backend/internal/repository"
+	"github.com/anti-projects/oss-backend/internal/model"
+	"github.com/anti-projects/oss-backend/internal/repository"
 )
 
 // RBACService 處理角色 / 權限的查詢與預設種子。

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/anti-projects/its-backend/internal/model"
-	"github.com/anti-projects/its-backend/internal/repository"
+	"github.com/anti-projects/oss-backend/internal/model"
+	"github.com/anti-projects/oss-backend/internal/repository"
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog"
 )

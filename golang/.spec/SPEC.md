@@ -1,8 +1,9 @@
-# ITS Backend 系統開發規格書（PoC 垂直切片）
+# OSS Backend 系統開發規格書（PoC 垂直切片）
 
-> **版本**：0.4.0
+> **版本**：0.4.1
 > **最後更新**：2026-06-03
-> **v0.4.0**：新增 §11 API 盤點附錄（176 張表路徑 + 讀寫權限一覽）；產出 `.doc/its-api.postman_collection.json`（866 隻 request，含登入自動帶 token）。
+> **v0.4.1**：補 §6 migration 清單（000006 舊系統 175 表、000007 過濾欄 674 條索引）；索引經實機驗證 `?col=` 走 Index Scan。
+> **v0.4.0**：新增 §11 API 盤點附錄（176 張表路徑 + 讀寫權限一覽）；產出 `.doc/oss-api.postman_collection.json`（866 隻 request，含登入自動帶 token）。
 > **v0.3.0**：新增 §10 工單 its_biz_job 非 CRUD 工作流（狀態機 + 派工/接受/回報/結算/簽核 端點，疊在 Generic CRUD 之上；transaction + 流轉軌跡）。
 > **v0.2.0**：新增 §9 舊系統 NECSL-ITS 完整資料表 Schema（DBML，176 業務表 / 5,963 欄位 / 318 關聯），由實體類別解析器自動產生，並經官方 `@dbml/cli` 驗證。
 > **程式碼路徑**：`its/golang/`
@@ -50,7 +51,7 @@ flowchart TD
             PGW["🐘 PostgreSQL 18 Primary (RW)"]
             PGR["🐘 PostgreSQL 18 Replica (RO)"]
             KEYDB["⚡ KeyDB (cache / token)"]
-            MQ["🐰 RabbitMQ (its:tasks)"]
+            MQ["🐰 RabbitMQ (oss:tasks)"]
         end
     end
     User -->|"HTTPS + Bearer PASETO"| GIN
@@ -66,7 +67,7 @@ flowchart TD
 ### 1.2 資料流（示範任務）
 
 ```
-scheduler (cron */1) ──XADD 等價(amqp publish)──▶ RabbitMQ its:tasks ──consume──▶ worker
+scheduler (cron */1) ──XADD 等價(amqp publish)──▶ RabbitMQ oss:tasks ──consume──▶ worker
                                                                               ↘ COUNT its_mst_ware_house
 scheduler ↘ schedule_log (running → success)
 ```
@@ -163,9 +164,12 @@ CRUD 路由（由 `RegisterGenericCRUD` 自動產生）：
 | 000002 | `rbac_role` / `rbac_permission` / 兩張關聯表 |
 | 000003 | `log_audit`（稽核軌跡） |
 | 000004 | `schedule_log`（排程記錄） |
-| 000005 | `its_mst_ware_house`（PoC 主檔） |
+| 000005 | `its_mst_ware_house`（PoC 主檔；set-usc 風格重塑） |
+| 000006 | **舊系統 175 張業務表**（1:1 舊欄名；`.spec/api_gen.py` 生成）。+ `its_mst_ware_house` = 176 張，與 §9 DBML 一致 |
+| 000007 | **過濾欄索引**：對 174 張舊表的 `ExactFilters` + 排序欄建 674 條 btree index（`.spec/gen_indexes.py` 生成），消除 list/filter seq-scan |
 
 - 命名 `{6位序號}_{描述}.{up\|down}.sql`；每個 up 必附 down。
+- 索引策略：等值過濾（`?col=value`）與 `ORDER BY` 走 btree（000007）；模糊搜尋（`?q=` ILIKE）若要加速需另建 `pg_trgm` GIN（尚未建）。外鍵約束（FK）刻意不建（1:1 遷移、舊資料可能違反）。
 - api 啟動時自動 `migrate up`（失敗僅 Warn）；compose 另有 `db-migrate` service（psql up-only）雙保險，皆冪等（`IF NOT EXISTS`）。
 
 ---
@@ -175,7 +179,7 @@ CRUD 路由（由 `RegisterGenericCRUD` 自動產生）：
 `/.docker/`：`api`/`scheduler`/`worker` 多階段 Dockerfile（alpine + 非 root）、`docker-compose.dev.yml`、`initdb/primary/00-replication.sh`、`.env.dev(.example)`。
 
 - **讀寫分離（dev）**：`postgres-primary` + `postgres-replica`（pg_basebackup + streaming replication）；`DATABASE_URL`→primary、`DATABASE_RO_URL`→replica（環境形狀對齊 `set-usc .docker/docker-compose.prod.yml`）。
-- **RabbitMQ**：跨容器連線用 `its` 帳號（guest 僅限 localhost）。
+- **RabbitMQ**：跨容器連線用 `oss` 帳號（guest 僅限 localhost）。
 - 一鍵：`make docker-up`。
 
 ---
@@ -7159,7 +7163,7 @@ stateDiagram-v2
 ## 11. API 盤點附錄（每張表路徑 + 讀寫權限）
 
 > 由 `internal/routes/legacy_entities.go` + `routes.go` 自動產生（生成器 `.spec/gen_api_doc.py`）。
-> 對應 Postman 集合：[`.doc/its-api.postman_collection.json`](../.doc/its-api.postman_collection.json)。
+> 對應 Postman 集合：[`.doc/oss-api.postman_collection.json`](../.doc/oss-api.postman_collection.json)。
 
 **統計**：業務表 **176** 張 —— 可寫（CRUD）**165**、唯讀 **11**。
 

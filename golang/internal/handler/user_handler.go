@@ -3,10 +3,10 @@ package handler
 import (
 	"strconv"
 
-	"github.com/anti-projects/its-backend/internal/dto"
-	"github.com/anti-projects/its-backend/internal/middleware"
-	"github.com/anti-projects/its-backend/internal/service"
-	"github.com/anti-projects/its-backend/pkg/response"
+	"github.com/anti-projects/oss-backend/internal/dto"
+	"github.com/anti-projects/oss-backend/internal/middleware"
+	"github.com/anti-projects/oss-backend/internal/service"
+	"github.com/anti-projects/oss-backend/pkg/response"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )

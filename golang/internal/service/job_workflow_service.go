@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/anti-projects/its-backend/internal/model"
+	"github.com/anti-projects/oss-backend/internal/model"
 	"gorm.io/gorm"
 )
 

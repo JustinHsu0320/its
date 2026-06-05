@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/anti-projects/its-backend/pkg/paseto"
-	"github.com/anti-projects/its-backend/pkg/response"
+	"github.com/anti-projects/oss-backend/pkg/paseto"
+	"github.com/anti-projects/oss-backend/pkg/response"
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
 )

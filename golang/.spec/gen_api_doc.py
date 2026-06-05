@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # 由 routes 與 model 產生兩份文件：
 #   1) /tmp/api_appendix.md                         → 附加到 .spec/SPEC.md §11（API 盤點）
-#   2) .doc/its-api.postman_collection.json         → 每隻 API 的 Postman v2.1 集合
+#   2) .doc/oss-api.postman_collection.json         → 每隻 API 的 Postman v2.1 集合
 # 來源：internal/routes/legacy_entities.go（175 表）+ routes.go（/ware-houses）+ model/*.go（欄位）。
 # 全繁體中文（見 CLAUDE.md）。
 import re, json, glob, os
@@ -65,7 +65,7 @@ n_ro = n_total - n_rw
 md = []
 md.append("\n---\n\n## 11. API 盤點附錄（每張表路徑 + 讀寫權限）\n")
 md.append("> 由 `internal/routes/legacy_entities.go` + `routes.go` 自動產生（生成器 `.spec/gen_api_doc.py`）。")
-md.append("> 對應 Postman 集合：[`.doc/its-api.postman_collection.json`](../.doc/its-api.postman_collection.json)。\n")
+md.append("> 對應 Postman 集合：[`.doc/oss-api.postman_collection.json`](../.doc/oss-api.postman_collection.json)。\n")
 md.append(f"**統計**：業務表 **{n_total}** 張 —— 可寫（CRUD）**{n_rw}**、唯讀 **{n_ro}**。\n")
 md.append("每張表自動具備 Supabase 式查詢：`?page` / `?page_size` / `?order=col.asc|desc` / `?col=`（精確）/ "
           "`?col.ilike=` / `?col.gte=` / `?col.lte=` / `?q=`（跨 SearchFields 多欄 OR）。\n")
@@ -235,15 +235,15 @@ for g in ORDER:
 
 collection = {
     "info": {
-        "name": "ITS Backend API",
-        "description": f"ITS Go 後端全 API（{n_total} 張表 Generic CRUD + 認證/RBAC + 工單工作流）。"
+        "name": "OSS Backend API",
+        "description": f"OSS Go 後端全 API（{n_total} 張表 Generic CRUD + 認證/RBAC + 工單工作流）。"
                        "先跑「00 認證 / 登入」取得 token（自動寫入 {{token}}），其餘請求即帶 Bearer。",
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     },
     "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
     "variable": [
         {"key": "baseUrl", "value": "http://localhost:8080/api/v1"},
-        {"key": "adminEmail", "value": "admin@its.example"},
+        {"key": "adminEmail", "value": "admin@oss.example"},
         {"key": "adminPassword", "value": "admin12345"},
         {"key": "token", "value": ""},
         {"key": "refreshToken", "value": ""},
@@ -251,7 +251,7 @@ collection = {
     "item": [auth_folder, rbac_folder, wf_folder] + dom_folders,
 }
 
-out_path = f"{ROOT}/.doc/its-api.postman_collection.json"
+out_path = f"{ROOT}/.doc/oss-api.postman_collection.json"
 open(out_path, "w", encoding="utf-8").write(json.dumps(collection, ensure_ascii=False, indent=2) + "\n")
 
 # 統計

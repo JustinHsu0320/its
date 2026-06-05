@@ -46,9 +46,9 @@ docker-down:
 	docker compose --env-file .docker/.env.dev -f .docker/docker-compose.dev.yml down -v
 
 docker-build:
-	docker build -f .docker/api/Dockerfile -t its-api .
-	docker build -f .docker/scheduler/Dockerfile -t its-scheduler .
-	docker build -f .docker/worker/Dockerfile -t its-worker .
+	docker build -f .docker/api/Dockerfile -t oss-api .
+	docker build -f .docker/scheduler/Dockerfile -t oss-scheduler .
+	docker build -f .docker/worker/Dockerfile -t oss-worker .
 
 # Migrations（golang-migrate；亦可由 api 啟動時自動 up）
 migrate-up:

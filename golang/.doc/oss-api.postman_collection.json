@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "ITS Backend API",
-    "description": "ITS Go 後端全 API（176 張表 Generic CRUD + 認證/RBAC + 工單工作流）。先跑「00 認證 / 登入」取得 token（自動寫入 {{token}}），其餘請求即帶 Bearer。",
+    "name": "OSS Backend API",
+    "description": "OSS Go 後端全 API（176 張表 Generic CRUD + 認證/RBAC + 工單工作流）。先跑「00 認證 / 登入」取得 token（自動寫入 {{token}}），其餘請求即帶 Bearer。",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -21,7 +21,7 @@
     },
     {
       "key": "adminEmail",
-      "value": "admin@its.example"
+      "value": "admin@oss.example"
     },
     {
       "key": "adminPassword",

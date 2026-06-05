@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/anti-projects/its-backend/internal/model"
+	"github.com/anti-projects/oss-backend/internal/model"
 	"github.com/rs/zerolog"
 	"gorm.io/gorm"
 )

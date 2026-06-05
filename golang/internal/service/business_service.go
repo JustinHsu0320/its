@@ -3,7 +3,7 @@ package service
 import (
 	"context"
 
-	"github.com/anti-projects/its-backend/internal/repository"
+	"github.com/anti-projects/oss-backend/internal/repository"
 	"gorm.io/gorm"
 )
 

@@ -1,4 +1,4 @@
-// Package main — API Server 服務進入點（ITS PoC 垂直切片）。
+// Package main — API Server 服務進入點（OSS PoC 垂直切片）。
 //
 // 架構定位（AGENT_SKILL_BACKEND.md §1.1）：api / scheduler / worker 三角協作。
 //
@@ -36,24 +36,24 @@ import (
 	gormlogger "gorm.io/gorm/logger"
 	"gorm.io/plugin/dbresolver"
 
-	"github.com/anti-projects/its-backend/internal/config"
-	"github.com/anti-projects/its-backend/internal/handler"
-	"github.com/anti-projects/its-backend/internal/keydb"
-	"github.com/anti-projects/its-backend/internal/middleware"
-	"github.com/anti-projects/its-backend/internal/model"
-	"github.com/anti-projects/its-backend/internal/repository"
-	"github.com/anti-projects/its-backend/internal/routes"
-	"github.com/anti-projects/its-backend/internal/service"
-	"github.com/anti-projects/its-backend/pkg/logger"
-	"github.com/anti-projects/its-backend/pkg/paseto"
-	"github.com/anti-projects/its-backend/pkg/response"
+	"github.com/anti-projects/oss-backend/internal/config"
+	"github.com/anti-projects/oss-backend/internal/handler"
+	"github.com/anti-projects/oss-backend/internal/keydb"
+	"github.com/anti-projects/oss-backend/internal/middleware"
+	"github.com/anti-projects/oss-backend/internal/model"
+	"github.com/anti-projects/oss-backend/internal/repository"
+	"github.com/anti-projects/oss-backend/internal/routes"
+	"github.com/anti-projects/oss-backend/internal/service"
+	"github.com/anti-projects/oss-backend/pkg/logger"
+	"github.com/anti-projects/oss-backend/pkg/paseto"
+	"github.com/anti-projects/oss-backend/pkg/response"
 )
 
 func main() {
 	// §7.2 金鑰管理：所有機敏設定由環境變數載入。
 	cfg := config.Load()
 	appLogger := logger.New(cfg.AppEnv)
-	appLogger.Info().Msg("Starting ITS API Server...")
+	appLogger.Info().Msg("Starting OSS API Server...")
 
 	// §9.3 遷移安全：啟動時自動 up；失敗僅 Warn 不 Fatal。
 	runMigrations(cfg.MigrationSourceURL, cfg.DatabaseURL, appLogger)

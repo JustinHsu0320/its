@@ -1,5 +1,7 @@
-# ITS Backend（Go）
+# OSS Backend（Go）
 
+> **OSS** = Operation Support System（專案原名 ITS）。
+>
 > NECSL-ITS → set-usc 風格重構。
 > 以一張主檔 `its_mst_ware_house`（倉庫主檔）跑通 **Supabase 式 Generic CRUD**，
 > 並完整搭起 `api / scheduler / worker` 三進入點 + PostgreSQL 18 讀寫分離 + KeyDB + RabbitMQ。
@@ -18,7 +20,7 @@ flowchart LR
     API -->|"GORM 讀 (dbresolver)"| PGR["🐘 PG18 Replica (RO)"]
     API <-->|"token / session"| KEYDB["⚡ KeyDB"]
     PGW -.->|"streaming replication"| PGR
-    SCHED["⏱️ cmd/scheduler (cron)"] -->|"publish"| MQ["🐰 RabbitMQ (its:tasks)"]
+    SCHED["⏱️ cmd/scheduler (cron)"] -->|"publish"| MQ["🐰 RabbitMQ (oss:tasks)"]
     MQ -->|"consume (ack/requeue)"| WORKER["🚶 cmd/worker"]
     WORKER -->|"GORM"| PGW
     SCHED --> PGW
@@ -50,7 +52,7 @@ make docker-up        # = docker compose --env-file .docker/.env.dev -f .docker/
 | API | http://localhost:8080 （健康檢查 `/healthz`） |
 | PostgreSQL Primary / Replica | 5432 / 5433 |
 | KeyDB | 6379 |
-| RabbitMQ（AMQP / 管理介面） | 5672 / http://localhost:15672 （its / itspassword） |
+| RabbitMQ（AMQP / 管理介面） | 5672 / http://localhost:15672 （oss / osspassword） |
 
 ```bash
 make docker-down      # 停止並清掉 volume（-v）
@@ -66,7 +68,7 @@ make docker-down      # 停止並清掉 volume（-v）
 # 1) 登入取得 access token（bootstrap admin；初次登入 change_password_required=true，token 仍可用）
 TOKEN=$(curl -s -X POST http://localhost:8080/api/v1/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"email":"admin@its.example","password":"admin12345"}' \
+  -d '{"email":"admin@oss.example","password":"admin12345"}' \
   | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
 
 AUTH="Authorization: Bearer $TOKEN"

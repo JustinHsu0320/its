@@ -12,12 +12,12 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/anti-projects/its-backend/internal/config"
-	"github.com/anti-projects/its-backend/internal/model"
-	"github.com/anti-projects/its-backend/internal/rabbitmq"
-	"github.com/anti-projects/its-backend/internal/repository"
-	"github.com/anti-projects/its-backend/internal/service"
-	"github.com/anti-projects/its-backend/pkg/logger"
+	"github.com/anti-projects/oss-backend/internal/config"
+	"github.com/anti-projects/oss-backend/internal/model"
+	"github.com/anti-projects/oss-backend/internal/rabbitmq"
+	"github.com/anti-projects/oss-backend/internal/repository"
+	"github.com/anti-projects/oss-backend/internal/service"
+	"github.com/anti-projects/oss-backend/pkg/logger"
 	"github.com/rs/zerolog"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -27,7 +27,7 @@ import (
 func main() {
 	cfg := config.Load()
 	log := logger.New(cfg.AppEnv)
-	log.Info().Str("workerId", cfg.WorkerID).Msg("Starting ITS Worker...")
+	log.Info().Str("workerId", cfg.WorkerID).Msg("Starting OSS Worker...")
 
 	// §2.2 可取消 context：收到 SIGINT/SIGTERM 後 cancel，讓 Consume 立即解除阻塞。
 	ctx, cancel := context.WithCancel(context.Background())

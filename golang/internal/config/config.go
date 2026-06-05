@@ -6,14 +6,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/anti-projects/its-backend/internal/keydb"
+	"github.com/anti-projects/oss-backend/internal/keydb"
 	"github.com/joho/godotenv"
 )
 
 // Config holds all application configuration loaded from environment variables.
 //
 // 規範對照：AGENT_SKILL_BACKEND.md §7.2 金鑰管理——所有機敏設定一律由 env 載入，
-// 禁止硬編碼（G101）。本檔為 ITS PoC 垂直切片裁剪版，只保留 api / scheduler / worker
+// 禁止硬編碼（G101）。本檔為 OSS PoC 垂直切片裁剪版，只保留 api / scheduler / worker
 // 三進入點實際會用到的設定；結構與 helper 與 set-usc 完全一致，新增欄位照同樣模式擴充。
 type Config struct {
 	// Environment
@@ -105,7 +105,7 @@ func Load() *Config {
 
 		TrustedProxies: getEnvAsSlice("TRUSTED_PROXIES", nil),
 
-		DatabaseURL:       getEnv("DATABASE_URL", "postgres://itsadmin:itspassword@localhost:5432/its_next?sslmode=disable&client_encoding=UTF8"),
+		DatabaseURL:       getEnv("DATABASE_URL", "postgres://ossadmin:osspassword@localhost:5432/oss_next?sslmode=disable&client_encoding=UTF8"),
 		DatabaseROURL:     getEnv("DATABASE_RO_URL", ""),
 		DBMaxConns:        getEnvAsInt("DB_MAX_CONNS", 20),
 		DBMinConns:        getEnvAsInt("DB_MIN_CONNS", 5),
@@ -120,7 +120,7 @@ func Load() *Config {
 		KeyDBTLSInsecureSkipVerify: getEnvAsBool("KEYDB_TLS_INSECURE_SKIP_VERIFY", false),
 
 		RabbitMQURL:      getEnv("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/"),
-		RabbitMQQueue:    getEnv("RABBITMQ_QUEUE", "its:tasks"),
+		RabbitMQQueue:    getEnv("RABBITMQ_QUEUE", "oss:tasks"),
 		RabbitMQPrefetch: getEnvAsInt("RABBITMQ_PREFETCH", 10),
 
 		PASETOSymmetricKey: getEnv("PASETO_SYMMETRIC_KEY", ""),

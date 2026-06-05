@@ -4,7 +4,7 @@
 //
 //	┌───────────┐  AMQP   ┌──────────┐  AMQP   ┌────────┐
 //	│ scheduler │────────▶│ RabbitMQ │────────▶│ worker │
-//	│  (此檔)    │         │ its:tasks│         │        │
+//	│  (此檔)    │         │ oss:tasks│         │        │
 //	└─────┬─────┘         └──────────┘         └────────┘
 //	      │ schedule_log
 //	      ▼
@@ -21,9 +21,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/anti-projects/its-backend/internal/config"
-	"github.com/anti-projects/its-backend/internal/rabbitmq"
-	"github.com/anti-projects/its-backend/pkg/logger"
+	"github.com/anti-projects/oss-backend/internal/config"
+	"github.com/anti-projects/oss-backend/internal/rabbitmq"
+	"github.com/anti-projects/oss-backend/pkg/logger"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/robfig/cron/v3"
@@ -33,7 +33,7 @@ import (
 func main() {
 	cfg := config.Load()
 	log := logger.New(cfg.AppEnv)
-	log.Info().Msg("Starting ITS Scheduler...")
+	log.Info().Msg("Starting OSS Scheduler...")
 
 	// PostgreSQL（RW）—— 只寫 schedule_log，pool 設小即可（PG_PERFORMANCE §7）。
 	poolCfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
