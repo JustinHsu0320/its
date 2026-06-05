@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <!--
+      §13.1 Content Security Policy
+      - default-src 'self' 限制所有資源僅能從同源載入
+      - 'unsafe-inline' 暫時保留給 Tailwind / Vite 的 inline style；正式部署應改由後端設定 CSP 並移除之
+      - connect-src 保留 API 域（由環境變數決定）；開發 ws: 為 Vite HMR
+      - frame-ancestors 'none' 等同 X-Frame-Options: DENY，防 Clickjacking
+    -->
+    <meta http-equiv="Content-Security-Policy" content="
+      default-src 'self';
+      script-src 'self';
+      style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+      font-src 'self' data: https://fonts.gstatic.com;
+      img-src 'self' data: blob:;
+      connect-src 'self' ws: wss: http: https:;
+      frame-ancestors 'none';
+      base-uri 'self';
+      form-action 'self';
+    ">
+    <meta http-equiv="X-Content-Type-Options" content="nosniff">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+
+    <link rel="icon" type="image/x-icon" href="/favicon.ico">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;800&display=swap" rel="stylesheet">
+    <title>OSS 維修管理後台</title>
+
+    <!--
+      §8.3 Clickjacking 前端防線：若被 iframe 嵌入則跳出到頂層
+      正式防護仍需依賴後端 X-Frame-Options / CSP frame-ancestors
+    -->
+    <script>
+      if (window.self !== window.top) {
+        try { window.top.location = window.self.location; } catch (_) { /* 跨源無法跳出，CSP 已擋 */ }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

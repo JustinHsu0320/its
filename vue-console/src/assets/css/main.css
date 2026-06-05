@@ -1,0 +1,98 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+  OSS 維修管理後台 — 全域樣式
+  沿用 set-usc/vue 的共用元件層（.btn / .card / .form-* / .badge），
+  配色與字體改採 its/admin-redesign 設計系統（品牌藍 #0081ff + Noto Sans TC）。
+*/
+@layer base {
+  html { scroll-behavior: smooth; }
+  body {
+    @apply text-bodytext bg-muted text-[13px] antialiased;
+    font-family: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+  }
+  th, td { font-variant-numeric: tabular-nums; }
+  a:focus-visible, button:focus-visible,
+  [role="button"]:focus-visible, [tabindex]:focus-visible {
+    @apply outline-none ring-2 ring-primary/40 ring-offset-1 rounded;
+  }
+  ::selection { @apply bg-primary/15 text-dark; }
+}
+
+@layer components {
+  /* ── 容器 / 卡片 ── */
+  .page-container { @apply p-5 lg:p-6 max-w-[1440px] mx-auto space-y-5; }
+  .card { @apply bg-white rounded-2xl border border-border shadow-card; }
+  .card-title { @apply flex items-center gap-2.5 px-5 py-4 border-b border-border/70; }
+  .card-accent { @apply w-1 h-4 rounded bg-primary; }
+
+  /* ── 按鈕 ── */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-[13px] font-semibold
+           transition-all duration-150 whitespace-nowrap select-none
+           focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30
+           active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none;
+  }
+  .btn-sm { @apply px-2.5 py-1.5 text-xs gap-1.5; }
+  .btn-lg { @apply px-5 py-2.5 text-sm; }
+  .btn-primary   { @apply bg-primary text-white hover:bg-primaryemphasis shadow-sm; }
+  .btn-success   { @apply bg-success text-white hover:bg-success/90 shadow-sm; }
+  .btn-warn      { @apply bg-warning text-white hover:bg-warning/90 shadow-sm; }
+  .btn-secondary { @apply border border-border bg-white text-bodytext hover:bg-muted hover:border-primary/30; }
+  .btn-ghost     { @apply bg-muted text-dark/80 hover:bg-border/60; }
+  .btn-danger    { @apply bg-lighterror text-error hover:bg-error/15; }
+  .btn-outline   { @apply border border-brand-400 bg-white text-primaryemphasis hover:bg-lightprimary; }
+
+  .btn-action { @apply p-1.5 rounded-lg text-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30; }
+  .btn-action-view   { @apply text-primary hover:bg-lightprimary; }
+  .btn-action-edit   { @apply text-warning hover:bg-lightwarning; }
+  .btn-action-delete { @apply text-error hover:bg-lighterror; }
+
+  /* ── 表單 ── */
+  .form-label { @apply block text-xs font-medium text-bodytext mb-1.5; }
+  .form-input, .form-select, .form-textarea {
+    @apply w-full rounded-lg border-[1.5px] border-border bg-white px-3 py-2 text-[13px] text-dark
+           outline-none transition-colors placeholder:text-bodytext/40
+           focus:border-brand-400 focus:ring-2 focus:ring-primary/10
+           disabled:bg-muted disabled:opacity-60;
+  }
+  .form-textarea { @apply resize-y min-h-[80px] leading-relaxed; }
+
+  /* ── 連結式操作（表格列） ── */
+  .lnk { @apply text-primaryemphasis font-semibold cursor-pointer hover:underline; }
+  .lnk-danger { @apply text-error font-semibold cursor-pointer hover:underline; }
+
+  /* ── 通用標籤 ── */
+  .badge { @apply inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap; }
+  .badge-success { @apply bg-lightsuccess text-success; }
+  .badge-error   { @apply bg-lighterror text-error; }
+  .badge-warning { @apply bg-lightwarning text-warning; }
+  .badge-info    { @apply bg-lightinfo text-info; }
+  .badge-neutral { @apply bg-muted text-bodytext; }
+
+  /*
+    工單狀態色票（沿用 SPEC §10.1 狀態碼；對齊 admin-redesign .st-*）
+    用法：<span class="badge st-6">已完工</span>
+  */
+  .st-1, .st-2  { @apply bg-[#f0f2f5] text-[#8794a3]; }
+  .st-3         { @apply bg-lightinfo text-info; }
+  .st-4         { @apply bg-lightteal text-teal; }
+  .st-5         { @apply bg-lightwarning text-warning; }
+  .st-6, .st-10 { @apply bg-lightsuccess text-success; }
+  .st-7, .st-9  { @apply bg-lightprimary text-primaryemphasis; }
+  .st-8         { @apply bg-lighterror text-error; }
+  .st-85        { @apply bg-lightpurple text-purple; }
+  .st-99        { @apply bg-[#f0f2f5] text-[#8794a3]; }
+  /* 優先級 */
+  .pr-1 { @apply bg-[#f0f2f5] text-[#8794a3]; }
+  .pr-2 { @apply bg-lightwarning text-warning; }
+  .pr-3 { @apply bg-lighterror text-error; }
+}
+
+/* Webkit scrollbar */
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-track { @apply bg-transparent; }
+::-webkit-scrollbar-thumb { @apply bg-border rounded-full; }
+::-webkit-scrollbar-thumb:hover { @apply bg-slate-300; }
