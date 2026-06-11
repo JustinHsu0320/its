@@ -30,11 +30,11 @@ const router = createRouter({
       meta: { requiresAuth: true },
       children: [
         { path: '', name: 'Dashboard', component: () => import('@/views/DashboardView.vue'), meta: { title: '維修進度看板' } },
-        { path: 'work-orders', name: 'WorkOrders', component: () => import('@/views/WorkOrderListView.vue'), meta: { title: '工單管理' } },
-        { path: 'acceptance', name: 'Acceptance', component: () => import('@/views/AcceptanceView.vue'), meta: { title: '驗收簽核' } },
-        { path: 'settlement', name: 'Settlement', component: () => import('@/views/SettlementView.vue'), meta: { title: '結算' } },
-        { path: 'assign-rules', name: 'AssignRules', component: () => import('@/views/AssignRulesView.vue'), meta: { title: '派案規則', roles: ['admin'] } },
-        { path: 'masters', name: 'Masters', component: () => import('@/views/MastersView.vue'), meta: { title: '廠商 / 費用主檔' } },
+        { path: 'work-orders', name: 'WorkOrders', component: () => import('@/views/WorkOrderListView.vue'), meta: { title: '工單管理', permission: 'jobs:read' } },
+        { path: 'acceptance', name: 'Acceptance', component: () => import('@/views/AcceptanceView.vue'), meta: { title: '驗收簽核', permission: 'jobs:write' } },
+        { path: 'settlement', name: 'Settlement', component: () => import('@/views/SettlementView.vue'), meta: { title: '結算', permission: 'jobs:write' } },
+        { path: 'assign-rules', name: 'AssignRules', component: () => import('@/views/AssignRulesView.vue'), meta: { title: '派案規則', roles: ['admin'], permission: 'masters:write' } },
+        { path: 'masters', name: 'Masters', component: () => import('@/views/MastersView.vue'), meta: { title: '廠商 / 費用主檔', permission: 'masters:read' } },
       ],
     },
     { path: '/:pathMatch(.*)*', name: 'NotFound', redirect: '/', meta: { title: '頁面不存在' } },
@@ -66,8 +66,12 @@ router.beforeEach(async (to) => {
   }
 
   if (requiresAuth && authStore.isAuthenticated) {
-    const requiredRoles = (to.meta as Record<string, unknown>).roles as string[] | undefined
+    const meta = to.meta as Record<string, unknown>
+    const requiredRoles = meta.roles as string[] | undefined
     if (requiredRoles && requiredRoles.length && !authStore.hasRole(requiredRoles)) return { path: '/' }
+    // §F6：依後端 RBAC 權限把關頁面（與後端 masters:* / jobs:* 對齊），避免進入後 API 全 403 的死頁
+    const requiredPerm = meta.permission as string | string[] | undefined
+    if (requiredPerm && !authStore.hasPermission(requiredPerm)) return { path: '/' }
   }
 })
 

@@ -12,7 +12,7 @@
  */
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { authApi, isOTPRequired, getAccessToken, setTokens, api } from '@/lib/api'
+import { authApi, getAccessToken, setTokens, api, refreshAccessToken, setAuthErrorHandler } from '@/lib/api'
 import router from '@/router'
 
 /** 後端回傳的使用者資訊（對應 dto.UserInfo） */
@@ -31,7 +31,13 @@ const DEFAULT_DOMAIN = 'oss.example'
 const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false'
 const MOCK_USER: AuthUser = {
   user_id: 'mock-admin', email: 'admin@oss.example', display_name: '周雅婷',
-  roles: ['admin'], permissions: ['its:read', 'its:write'],
+  roles: ['admin'],
+  // 對齊後端權限命名（masters:* / jobs:* / users:* ...），admin 給全集合。
+  permissions: [
+    'masters:read', 'masters:write', 'masters:export',
+    'jobs:read', 'jobs:write',
+    'users:read', 'users:write', 'users:delete', 'roles:read', 'permissions:read',
+  ],
 }
 
 export const useAuthStore = defineStore('auth', () => {
@@ -58,12 +64,10 @@ export const useAuthStore = defineStore('auth', () => {
     const targets = Array.isArray(perm) ? perm : [perm]
     return targets.some((p) => permissions.value.includes(p))
   }
-  /** 是否能執行寫入動作（派案 / 驗收 / 結算）。預設放寬，後端 RBAC 為最終把關 */
-  const canWrite = computed(() => {
-    if (hasRole(['super_admin', 'admin', 'manager'])) return true
-    if (hasRole('viewer')) return false
-    return true
-  })
+  /** 是否能執行寫入動作（派案 / 驗收 / 結算 / 主檔維護）。後端 RBAC 為最終把關。 */
+  const canWrite = computed(() =>
+    hasRole(['super_admin', 'admin', 'manager']) || hasPermission(['masters:write', 'jobs:write']),
+  )
 
   // ─── Idle timer ───────────────────────────────────────────
   let idleStop: (() => void) | null = null
@@ -100,14 +104,11 @@ export const useAuthStore = defineStore('auth', () => {
       }
       const email = username.includes('@') ? username : `${username}@${DEFAULT_DOMAIN}`
       const res = await authApi.login(email, password)
-      if (isOTPRequired(res)) {
-        // OSS 後端未啟用 2FA；若收到此回應視為設定異常
-        error.value = '此帳號需二階段驗證，但本系統未啟用，請聯絡管理員'
-        return 'failed'
-      }
-      user.value = res.user
-      authenticated.value = true
       passwordChangeRequired.value = !!res.change_password_required
+      // F5：login 回的 user 為後端 model.AuthUser（缺 user_id / permissions），
+      // 改以 /auth/me 取回標準形狀（含 roles / permissions），讓 RBAC gating 在登入當下即正確。
+      await loadMe()
+      authenticated.value = true
       startIdleTimer()
       return 'session'
     } catch (e: unknown) {
@@ -165,9 +166,34 @@ export const useAuthStore = defineStore('auth', () => {
   async function changePassword(oldPassword: string, newPassword: string): Promise<void> {
     await api.request('PUT', '/auth/change-password', { old_password: oldPassword, new_password: newPassword })
     passwordChangeRequired.value = false
+    // F2：改密後手上的 Access Token 仍帶 must_change=true，後端會以 403 擋住其餘 API；
+    // 主動換發新 token（後端依 DB 最新狀態回 must_change=false）以解除限制，再同步身分。
+    if (!USE_MOCK) {
+      await refreshAccessToken()
+      await loadMe()
+    }
   }
 
   function setError(message: string | null): void { error.value = message }
+
+  // F10 / F3：lib/api.ts 偵測 session 失效 / 必須改密時回呼此處，由 store 清狀態並用 router 導頁
+  // （取代過去 window.location.href 硬導頁，保留 SPA 狀態與避免守衛彈跳）。
+  setAuthErrorHandler((reason) => {
+    if (reason === 'expired') {
+      user.value = null
+      authenticated.value = false
+      passwordChangeRequired.value = false
+      stopIdleTimer()
+      if (router.currentRoute.value.name !== 'Login') {
+        router.push({ name: 'Login', query: { reason: 'expired' } })
+      }
+    } else if (reason === 'must_change') {
+      passwordChangeRequired.value = true
+      if (router.currentRoute.value.name !== 'ChangePassword') {
+        router.push({ name: 'ChangePassword', query: { reason: 'expired' } })
+      }
+    }
+  })
 
   return {
     user, loading, error, passwordChangeRequired,

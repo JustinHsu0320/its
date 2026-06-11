@@ -29,13 +29,18 @@ export const jobApi = {
     return api.get<Job>(JOB, id)
   },
 
-  /** 看板統計：真實模式取一批資料於前端彙總（資料量大時應改後端聚合端點） */
+  /**
+   * 看板統計：真實模式取一批資料於前端彙總。
+   * ⚠️ 僅彙總前 200 筆（非全量）；資料量大時統計會失真，應改由後端提供聚合端點
+   *    （如 GET /its-biz-job/stats 回各 state 計數）。此處為 PoC 權宜。
+   */
   async counts(): Promise<JobCounts> {
     if (USE_MOCK) return mockJobApi.counts()
     const res = await api.list<Job>(VIEW, { page: 1, pageSize: 200 })
     const c: JobCounts = { pending: 0, processing: 0, accept: 0, done: 0, settle: 0, settled: 0, reject: 0, fee: 0, over: 0, total: res.total }
     res.data.forEach((o) => {
-      if (o.state === '1') c.pending++
+      // 後端新建工單 state 為空字串（尚未派工）；'1' 為 mock 種子相容值，一併視為待處理。
+      if (o.state === '' || o.state === '1') c.pending++
       if (['3', '4', '5'].includes(o.state)) c.processing++
       if (o.state === '6') c.done++
       if (o.state === '9') c.settle++
@@ -73,14 +78,17 @@ export const jobApi = {
     if (USE_MOCK) return mockJobApi.comment(id, content)
     return api.create<Job>('/its-biz-circulation', { jobcode: id, content })
   },
-  /** 財務結算 9→10（§10.3：工作流端點未含財務節點，暫以 Generic CRUD 更新 state） */
+  /**
+   * 財務結算 9→10。走工作流端點（狀態機 + transaction）。
+   * 註：state 已是後端保護欄位，不可再以 Generic CRUD PUT 直接寫入。
+   */
   financeSettle(id: string, comment: string): Promise<Job> {
     if (USE_MOCK) return mockJobApi.financeSettle(id, comment)
-    return api.update<Job>(JOB, id, { state: '10', settlecomment: comment })
+    return api.request<Job>('POST', `${JOB}/${id}/finance-settle`, { content: comment }).then((r) => r.data)
   },
-  /** 作廢 →99 */
+  /** 作廢 →99。走工作流端點（state 為後端保護欄位，不可由 Generic CRUD 寫入）。 */
   cancel(id: string, reason: string): Promise<Job> {
     if (USE_MOCK) return mockJobApi.cancel(id, reason)
-    return api.update<Job>(JOB, id, { state: '99', cancelreason: reason })
+    return api.request<Job>('POST', `${JOB}/${id}/cancel`, { reason }).then((r) => r.data)
   },
 }

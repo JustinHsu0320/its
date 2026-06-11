@@ -8,8 +8,8 @@
  * §3.2：使用 interface 定義物件、type 定義聯合 / 工具型別；全程禁止 any。
  */
 
-/** SPEC §10.1 工單狀態碼 */
-export type JobState = '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '8.5' | '9' | '10' | '99'
+/** SPEC §10.1 工單狀態碼（'' = 後端新建尚未派工） */
+export type JobState = '' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '8.5' | '9' | '10' | '99'
 export type JobPriority = '1' | '2' | '3'
 
 /** 流轉軌跡（its_biz_circulation 投影） */

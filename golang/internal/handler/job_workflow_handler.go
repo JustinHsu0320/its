@@ -119,6 +119,26 @@ func (h *JobWorkflowHandler) Settle(c *gin.Context) {
 	h.respond(c, job, err)
 }
 
+// FinanceSettle 財務結算 POST /its-biz-job/:id/finance-settle  body: {"content":"..."}
+func (h *JobWorkflowHandler) FinanceSettle(c *gin.Context) {
+	var body struct {
+		Content string `json:"content"`
+	}
+	_ = c.ShouldBindJSON(&body)
+	job, err := h.svc.FinanceSettle(c.Request.Context(), c.Param("id"), actor(c), body.Content)
+	h.respond(c, job, err)
+}
+
+// Cancel 作廢 POST /its-biz-job/:id/cancel  body: {"reason":"..."}
+func (h *JobWorkflowHandler) Cancel(c *gin.Context) {
+	var body struct {
+		Reason string `json:"reason"`
+	}
+	_ = c.ShouldBindJSON(&body)
+	job, err := h.svc.Cancel(c.Request.Context(), c.Param("id"), actor(c), body.Reason)
+	h.respond(c, job, err)
+}
+
 // ListCirculations 流轉軌跡（時間軸）GET /its-biz-job/:id/circulations?jobcode=...
 // 注意：流轉表以 jobcode 關聯，故需帶 jobcode（前端從工單詳情取得）。
 func (h *JobWorkflowHandler) ListCirculations(c *gin.Context) {

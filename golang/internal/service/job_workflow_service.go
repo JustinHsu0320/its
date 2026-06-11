@@ -60,6 +60,7 @@ const (
 	circReceipt = "6"  // 結算單建立
 	circApprove = "93" // 簽核通過
 	circRefuse  = "94" // 簽核駁回
+	circFinance = "10" // 財務結算
 	circCancel  = "99" // 作廢
 )
 
@@ -210,6 +211,28 @@ func (s *JobWorkflowService) Settle(ctx context.Context, jobID string, in Settle
 			}
 			// TODO（待 owner 確認）：8.5 費用確認流程（ItsBizSys.chargeconfirm='01' 時 → 推播廠商確認）。
 			return nil
+		})
+}
+
+// FinanceSettle 財務結算：9 → 10。對應舊 updateMainState10()。
+// （前端原以 Generic CRUD 直接 PUT state 達成，但 state 已被保護；改走此工作流端點。）
+func (s *JobWorkflowService) FinanceSettle(ctx context.Context, jobID, actor, content string) (*model.ItsBizJob, error) {
+	return s.transition(ctx, jobID, actor, []string{JobStateApproved}, JobStateSettled, circFinance,
+		fallback(content, "財務結算"), nil)
+}
+
+// Cancel 作廢：多數未結束狀態 → 99；於 transaction 內一併寫入作廢原因。
+// 對應舊 updateState99()。已關閉（11）/ 已作廢（99）不可再作廢。
+func (s *JobWorkflowService) Cancel(ctx context.Context, jobID, actor, reason string) (*model.ItsBizJob, error) {
+	allowedFrom := []string{
+		"", JobStateRejected, JobStateAwaiting, JobStateAccepted, JobStateProcessed,
+		JobStateCompleted, JobStateVisited, JobStateApprReject, JobStateApproved, JobStateSettled,
+	}
+	return s.transition(ctx, jobID, actor, allowedFrom, JobStateCancelled, circCancel,
+		fallback(reason, "作廢"),
+		func(tx *gorm.DB, job *model.ItsBizJob) error {
+			return tx.Model(&model.ItsBizJob{}).Where("id = ?", job.Id).
+				Update("cancelreason", reason).Error
 		})
 }
 

@@ -10,14 +10,18 @@ import { useAuthStore, useJobStore } from '@/stores'
 const authStore = useAuthStore()
 const jobStore = useJobStore()
 const isAdmin = computed(() => authStore.hasRole('admin'))
+/** 主檔（廠商/費用）需 masters:read；無權限者隱藏 */
+const canSeeMasters = computed(() => authStore.hasPermission('masters:read'))
 
-interface NavItem { to: string; label: string; icon: string; badge?: () => number }
-const work: NavItem[] = [
+interface NavItem { to: string; label: string; icon: string; badge?: () => number; permission?: string }
+// permission 對齊 router meta（§F6）；無對應權限的項目於側欄隱藏，點不到也避免死頁。
+const allWork: NavItem[] = [
   { to: '/', label: '維修進度看板', icon: 'solar:chart-2-linear' },
-  { to: '/work-orders', label: '工單管理', icon: 'solar:clipboard-list-linear' },
-  { to: '/acceptance', label: '驗收簽核', icon: 'solar:check-read-linear', badge: () => jobStore.counts.done },
-  { to: '/settlement', label: '結算', icon: 'solar:dollar-minimalistic-linear', badge: () => jobStore.counts.settle },
+  { to: '/work-orders', label: '工單管理', icon: 'solar:clipboard-list-linear', permission: 'jobs:read' },
+  { to: '/acceptance', label: '驗收簽核', icon: 'solar:check-read-linear', badge: () => jobStore.counts.done, permission: 'jobs:write' },
+  { to: '/settlement', label: '結算', icon: 'solar:dollar-minimalistic-linear', badge: () => jobStore.counts.settle, permission: 'jobs:write' },
 ]
+const work = computed(() => allWork.filter((n) => !n.permission || authStore.hasPermission(n.permission)))
 const itemClass =
   'flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all duration-200 text-bodytext hover:bg-muted hover:text-primary'
 const activeClass = 'bg-lightprimary text-primaryemphasis font-semibold'
@@ -61,7 +65,7 @@ const activeClass = 'bg-lightprimary text-primaryemphasis font-semibold'
               <span class="text-sm">派案規則</span>
             </router-link>
           </li>
-          <li class="sidebar-item">
+          <li v-if="canSeeMasters" class="sidebar-item">
             <router-link to="/masters" :class="itemClass" active-class="bg-lightprimary text-primaryemphasis font-semibold">
               <iconify-icon icon="solar:layers-minimalistic-linear" class="text-xl shrink-0"></iconify-icon>
               <span class="text-sm">廠商 / 費用主檔</span>
