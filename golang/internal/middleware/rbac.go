@@ -59,34 +59,3 @@ func RequireRole(roles ...string) gin.HandlerFunc {
 		c.Abort()
 	}
 }
-
-// BlockCSAgent 阻擋 cs_agent 對主檔寫入（自訂寫入路由綁此 middleware；generic CRUD 自帶 writeGuard）。
-func BlockCSAgent() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		rawRoles, exists := c.Get("roles")
-		if !exists {
-			c.Next()
-			return
-		}
-		roles, ok := rawRoles.([]string)
-		if !ok {
-			c.Next()
-			return
-		}
-		isCSAgent, isHigh := false, false
-		for _, r := range roles {
-			switch r {
-			case "cs_agent":
-				isCSAgent = true
-			case "super_admin", "admin", "manager":
-				isHigh = true
-			}
-		}
-		if isCSAgent && !isHigh {
-			response.Forbidden(c, "cs_agent 不可執行此操作")
-			c.Abort()
-			return
-		}
-		c.Next()
-	}
-}

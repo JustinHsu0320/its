@@ -83,23 +83,3 @@ func applySearchQ(c *gin.Context, params *repository.QueryParams, searchFields [
 		params.OrILikeFilters[field] = q
 	}
 }
-
-// hasRole 檢查當前登入者（由 middleware.Auth 寫進 context 的 roles）是否含任一指定角色。
-func hasRole(c *gin.Context, roles ...string) bool {
-	raw, ok := c.Get("roles")
-	if !ok {
-		return false
-	}
-	userRoles, ok := raw.([]string)
-	if !ok {
-		return false
-	}
-	for _, ur := range userRoles {
-		for _, r := range roles {
-			if ur == r {
-				return true
-			}
-		}
-	}
-	return false
-}

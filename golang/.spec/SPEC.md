@@ -1,7 +1,8 @@
 # OSS Backend 系統開發規格書（PoC 垂直切片）
 
-> **版本**：0.4.1
-> **最後更新**：2026-06-03
+> **版本**：0.5.0
+> **最後更新**：2026-06-11
+> **v0.5.0**：資安強化（後端 code review 全項修復）——詳見 §12。重點：(1) 全部 175 張業務表 Generic CRUD 與工單工作流改採 RBAC 權限把關（`masters:*` / `jobs:*`）；(2) PASETO token 區分 access/refresh 並加 session id；登出連動撤銷、refresh 檢查強制登出；(3) 登入失敗鎖定、server 端強制改密；(4) Generic CRUD 改部分更新（不再覆蓋整列）並保護 `its_biz_job.state`；(5) 工單狀態機 `SELECT FOR UPDATE` 防競態；(6) RBAC 角色改為 super_admin / admin / manager / staff / technician；(7) bootstrap super_admin 密碼安全化（env 或高熵隨機一次性）；(8) 多項優化（audit 緩衝/背壓、rate limit 分散式）。
 > **v0.4.1**：補 §6 migration 清單（000006 舊系統 175 表、000007 過濾欄 674 條索引）；索引經實機驗證 `?col=` 走 Index Scan。
 > **v0.4.0**：新增 §11 API 盤點附錄（176 張表路徑 + 讀寫權限一覽）；產出 `.doc/oss-api.postman_collection.json`（866 隻 request，含登入自動帶 token）。
 > **v0.3.0**：新增 §10 工單 its_biz_job 非 CRUD 工作流（狀態機 + 派工/接受/回報/結算/簽核 端點，疊在 Generic CRUD 之上；transaction + 流轉軌跡）。
@@ -30,6 +31,7 @@
 9. [舊系統 NECSL-ITS 完整資料表 Schema（DBML）](#9-舊系統-necsl-its-完整資料表-schemadbml)
 10. [工單工作流（its_biz_job）狀態機與非 CRUD 端點](#10-工單工作流its_biz_job狀態機與非-crud-端點)
 11. [API 盤點附錄（每張表路徑 + 讀寫權限）](#11-api-盤點附錄每張表路徑--讀寫權限)
+12. [資安強化變更紀錄（v0.5.0）](#12-資安強化變更紀錄v050)
 
 ---
 
@@ -149,10 +151,20 @@ CRUD 路由（由 `RegisterGenericCRUD` 自動產生）：
 
 ## 5. 認證授權與稽核
 
-- **PASETO v4 local**（取代 JWT）；access 15m / refresh 168h；JTI 寫入 KeyDB（`jti:{jti}=active`），middleware 比對達成即時撤銷；KeyDB 不可達 → fail-closed。
-- **RBAC**：`resource:action` 權限模型；`RequirePermission` / `RequireRole` / `BlockCSAgent` middleware；啟動時 `SeedDefaults` 灌入 super_admin / admin / manager / cs_agent。
-- **Bootstrap admin**：系統無使用者時以 `ADMIN_EMAIL`/`ADMIN_PASSWORD` 建立，`must_change_password=true`。
-- **稽核**：全域 `AuditLog` middleware 對 mutating 請求寫 `log_audit`（含 before/after snapshot + 密碼/token 遮蔽）。
+> v0.5.0 起經資安強化，詳見 §12。本節為現況摘要。
+
+- **PASETO v4 local**（取代 JWT）；access 15m / refresh 168h。token 內含 `type`（access/refresh）、`sid`（session id）、`must_change`。
+  - JTI 寫入 KeyDB（`jti:{jti}=active`），middleware 比對達成即時撤銷；KeyDB 不可達 → fail-closed。
+  - **token 類型把關**：受保護 API（`middleware.Auth`）只接受 `type=access`；`/auth/refresh` 只接受 `type=refresh`（杜絕長效 refresh 直接當 access）。
+  - **session 連動撤銷**：同次登入的 access + refresh 共用 `sid` 並登錄於 `session:{sid}` 集合；登出時一併刪除整組 token。`/auth/refresh` 亦比對 `force_logout:{user_id}` 強制登出時戳。
+- **登入失敗鎖定**：密碼錯誤累計 `login_fail:{email}`，達 `LOGIN_MAX_FAILURES` 鎖定 `LOGIN_LOCKOUT_MINUTES` 分鐘（回 429）；成功即清除。
+- **強制改密**：`must_change_password=true` 的帳號，server 端（`middleware.Auth`）僅放行 `/auth/change-password`、`/auth/logout`、`/auth/me`，其餘一律 403（不再只靠前端提示）。改密後以 `/auth/refresh` 或重新登入取得無限制的新 token。
+- **RBAC**：`resource:action` 權限模型；`RequirePermission` / `RequireRole` middleware；啟動時 `SeedDefaults` 灌入 **super_admin / admin / manager / staff / technician** 五角色與 `users / roles / permissions / masters / jobs` 權限。
+  - **全部 175 張業務表 Generic CRUD**：讀需 `masters:read`、寫需 `masters:write`（取代過去「僅擋 cs_agent」）。
+  - **工單工作流**：寫入動作需 `jobs:write`、查流轉軌跡需 `jobs:read`。
+  - 角色 → 權限對照見 §12.2。
+- **Bootstrap super_admin**：系統無使用者時建立；密碼來源為 `ADMIN_PASSWORD`（env，適合自動化佈署）或未設定時以 `crypto/rand` 產生高熵一次性密碼並於啟動 log 顯示一次；一律 `must_change_password=true`，絕不使用硬編碼預設密碼。
+- **稽核**：全域 `AuditLog` middleware 對 mutating 請求寫 `log_audit`（含 before/after snapshot + 密碼/token 遮蔽）；寫入改由「固定 worker + 有界佇列」背景處理（背壓保護）。
 
 ---
 
@@ -7149,7 +7161,9 @@ stateDiagram-v2
 - **結算彙總**：`partscharge`=Σ(type∈{1,3,4})、`servicecharge`=Σ(type==2)、`totalpay`=Σ(qty×price−discount)。
 - 子表以 `jobcode` 關聯（舊系統慣例，非 surrogate id）。
 - 狀態守衛：不允許的轉移回 **409 Conflict**（`ErrInvalidTransition`）；狀態 + 多表寫入包在單一 DB **transaction**（all-or-nothing）。
-- 中介層：套 `AuthLog`（稽核）；可再疊 `RequireRole`/`RequirePermission`（如限主任以上才能簽核）。
+- **並發安全（v0.5.0）**：工單載入與狀態檢查改在 transaction 內以 `SELECT ... FOR UPDATE` 行鎖進行，避免兩個並發請求重複轉移（如同時 settle 重複建立結算單）。
+- 中介層：寫入動作套 `jobs:write` + `AuthLog`（稽核），查流轉軌跡套 `jobs:read`。
+- **state 欄位保護（v0.5.0）**：`/its-biz-job` 的 Generic CRUD `POST/PUT` 不得寫入 `state`（`EntityConfig.ProtectedFields`），state 僅能由本節工作流端點的狀態機變更，杜絕直接 `PUT state` 一步跳關。
 
 ### 10.3 待 owner 確認（TODO，樣板已留掛點）
 
@@ -7417,3 +7431,64 @@ stateDiagram-v2
 | POST | `/its-biz-job/:id/settle` | 結算 | 5 → 6 |
 | POST | `/its-biz-job/:id/circulation` | 簽核（approve/reject） | {6,7} → 9 / 8 |
 | GET | `/its-biz-job/:id/circulations?jobcode=` | 流轉軌跡 | — |
+
+---
+
+## 12. 資安強化變更紀錄（v0.5.0）
+
+> 日期：2026-06-11。來源：後端 `its/golang` code review。原則：在維持對外 API 契約相容的前提下，
+> 修補授權、認證、會話、並發與正確性問題，並做數項效能 / 可靠性優化。
+> 所有變更皆 `go build ./...` / `go vet ./...` / `gofmt` 通過。
+
+### 12.1 修復項目總覽
+
+| # | 等級 | 問題 | 修法 | 主要檔案 |
+|---|---|---|---|---|
+| 1 | 🔴 高 | 175 張業務表 Generic CRUD 與工單工作流無 RBAC 把關（任何登入者可讀寫） | GET→`masters:read`、寫→`masters:write`；工單→`jobs:read/write`；移除僅擋 cs_agent 的 writeGuard | `handler/generic_crud.go`、`routes/routes.go`、`middleware/rbac.go` |
+| 2 | 🔴 高 | access / refresh token 無法區分，refresh 可當 access 用 | token 加 `type`；`middleware.Auth` 只收 access、`Refresh` 只收 refresh | `pkg/paseto/maker.go`、`middleware/auth.go`、`service/auth_service.go` |
+| 3 | 🔴 高 | 可用 Generic `PUT /its-biz-job/:id` 直接改 `state` 繞過狀態機 | `EntityConfig.ProtectedFields` 剝除 `state`（create/update 皆擋） | `handler/generic_crud.go`、`routes/routes.go` |
+| 4 | 🔴 高 | 登出只撤銷 access；`/auth/refresh` 不檢查強制登出 | access/refresh 共用 `sid`+`session:{sid}` 集合，登出連動撤銷；Refresh 比對 `force_logout` | `service/auth_service.go`、`middleware/auth.go`、`handler/auth_handler.go` |
+| 5 | 🟠 中 | 登入失敗鎖定設定（`LOGIN_MAX_FAILURES`/`LOGIN_LOCKOUT_MINUTES`）未實作 | `login_fail:{email}` 計數 + 鎖定視窗 TTL；達上限回 429 | `service/auth_service.go`、`handler/auth_handler.go` |
+| 6 | 🟠 中 | `must_change_password` 只是前端提示 | token 帶 `must_change`；middleware 僅放行改密/登出/查身分，其餘 403 | `pkg/paseto/maker.go`、`middleware/auth.go` |
+| 7 | 🟠 中 | 篩選 / 排序欄位白名單從未設定（可對任意欄位查詢/排序） | Generic CRUD 以 `ExactFilters`+`SearchFields` 組 `AllowedFilter/OrderColumns` | `handler/generic_crud.go` |
+| 8 | 🟠 中 | 工單狀態轉移 TOCTOU（交易外讀、交易內無條件更新） | 改在 transaction 內 `SELECT ... FOR UPDATE` 重讀並檢查 | `service/job_workflow_service.go` |
+| 9 | 🟠 中 | `PASETO_SYMMETRIC_KEY` 未設時每 process 隨機產生（多副本 token 互不認） | production 留空 → 啟動 `Fatal` fail-fast | `cmd/api/main.go` |
+| 10 | 🐛 正確性 | Generic `PUT` 用 `Save`+全新 model → 部分更新清空欄位、PK 可能誤插入 | 改 `UpdateByID`（`Updates` 只寫非零欄位）、列定位一律以 URL `:id` 為準、剝除 PK | `handler/generic_crud.go`、`repository/business_repo.go`、`service/business_service.go` |
+| 11 | 🟢 優化 | `AuditLog` 每請求緩衝整個 response body 卻從未使用 | 移除 `responseBodyWriter` | `middleware/audit.go` |
+| 12 | 🟢 優化 | 稽核寫入每請求開無上限 goroutine | 固定 4 worker + 1024 有界佇列，滿則丟棄記 Warn | `repository/audit_repo.go` |
+| 13 | 🟢 優化 | rate limit 為單機記憶體（多副本實際上限 = rate × 副本數） | 改 KeyDB `INCR`+`EXPIRE` 固定視窗，跨副本一致；KeyDB 故障 fail-open | `middleware/rate_limit.go`、`cmd/api/main.go` |
+
+### 12.2 RBAC 角色重構
+
+舊角色 `super_admin / admin / manager / cs_agent` → 新五角色，並新增 `jobs:*` 權限（工單工作流）；
+`masters:*` 統管全部 175 張業務表 CRUD。對照表：
+
+| 角色 | masters（175 表） | jobs（工單） | users / roles / permissions | 說明 |
+|---|---|---|---|---|
+| `super_admin` | read/write/export | read/write | 全部 | 超級管理員（bootstrap 帳號指派此角色） |
+| `admin` | read/write/export | read/write | 全部 | 系統管理員 |
+| `manager` | read/write/export | read/write | 皆 read | 主管：業務表完整 CRUD + 工單 + 一切查閱 |
+| `staff` | read/export | read | — | 一般人員：業務表唯讀 + 匯出、工單查閱 |
+| `technician` | read | read/write | — | 技師（技師端 App）：業務表唯讀、工單處理（接受/回報） |
+
+- 權限定義與綁定：`service/rbac_service.go` `SeedDefaults`（idempotent，每次啟動安全執行）。
+- 角色常數：`service.RoleSuperAdmin` 等。
+
+### 12.3 Bootstrap super_admin 密碼（資安權衡）
+
+`cmd/api/main.go` `ensureAdminUser`：系統無使用者時建立第一個 `super_admin`。
+
+- **若設定 `ADMIN_PASSWORD`（env）**：採用之。適合 IaC / 自動化佈署可控地配發初始密碼。
+- **未設定**：以 `crypto/rand` 產生 24 bytes（base64url ≈ 32 字）高熵一次性密碼，僅於啟動 log 顯示一次。
+- 兩者一律 `must_change_password=true`（§12.1 #6 強制初次改密），且**絕不使用任何硬編碼預設密碼**。
+- 結論：自動產生 + 一次性顯示，比長期擺在環境變數 / `.env` 的固定密碼更不易外洩，故無 env 時以此為安全預設；
+  保留 env 覆寫以相容自動化流程。
+
+### 12.4 相容性與行為差異（部署注意）
+
+- **既有 token 失效**：token 結構新增 `type`/`sid` 欄位，舊（v0.4.x）token 在 `middleware.Auth` 因 `type≠access` 被拒；升級後使用者需重新登入。屬一次性、可預期。
+- **權限把關生效**：升級後對 175 表與工單的存取需對應 `masters:*` / `jobs:*` 權限；既有使用者須具備相符角色（`SeedDefaults` 已建立角色，指派關係依現況資料）。
+- **Generic `PUT` 改為部分更新**：只更新 body 提供（非零）的欄位，不再覆蓋整列為 NULL；回應改回「重新查詢後的完整列」。對「只送變更欄位」的前端為正確化修正。
+  - 註：模型若帶 `binding:"required"`（如 PoC `its_mst_ware_house`）仍會要求該欄位；舊系統 175 表為生成模型、無 required 標記，部分更新完整適用。
+- **rate limit 改用 KeyDB**：多副本部署下額度才正確共用；KeyDB 不可達時 fail-open（放行並記 Warn）。
+- 對外 **回應信封 / 路徑 / 既有查詢參數** 不變。

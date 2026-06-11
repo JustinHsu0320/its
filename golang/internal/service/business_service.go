@@ -41,9 +41,14 @@ func (s *BusinessService) Create(ctx context.Context, model interface{}) error {
 	return s.repo.Create(ctx, model)
 }
 
-// Update updates a record.
+// Update updates a record（全欄位覆蓋）。
 func (s *BusinessService) Update(ctx context.Context, model interface{}) error {
 	return s.repo.Update(ctx, model)
+}
+
+// UpdateByID 部分更新：以主鍵定位、只寫入提供的非零欄位（#10，Generic CRUD PUT 使用）。
+func (s *BusinessService) UpdateByID(ctx context.Context, model interface{}, idColumn string, id, fields interface{}) error {
+	return s.repo.UpdateByID(ctx, model, idColumn, id, fields)
 }
 
 // Delete deletes a record.

@@ -208,9 +208,27 @@ func (r *BusinessRepository) Create(ctx context.Context, model interface{}) erro
 	return r.db.WithContext(ctx).Create(model).Error
 }
 
-// Update saves changes to a record.
+// Update saves changes to a record（全欄位覆蓋；保留供需要整列覆寫的場景）。
 func (r *BusinessRepository) Update(ctx context.Context, model interface{}) error {
 	return r.db.WithContext(ctx).Save(model).Error
+}
+
+// UpdateByID 以主鍵定位列，只更新 fields 中的「非零欄位」（GORM Updates 語意），不覆蓋整列（#10）。
+//
+// 與舊 Update(Save) 的差異：Save 會把 struct 所有欄位（含未提供的零值）寫回，導致部分更新
+// 把未帶欄位清成 NULL，且主鍵為零時可能誤插入。UpdateByID 改以 URL 的 :id 為唯一定位依據，
+// 並只寫入呼叫端提供（非零）的欄位。
+//
+//   - model  ：該表的空實例（提供 GORM 表名）。
+//   - fields ：已綁定、已剝除主鍵/受保護欄位的部分更新內容。
+func (r *BusinessRepository) UpdateByID(ctx context.Context, model interface{}, idColumn string, id, fields interface{}) error {
+	if !isSafeIdent(idColumn) {
+		return fmt.Errorf("unsafe id column: %q", idColumn)
+	}
+	return r.db.WithContext(ctx).
+		Model(model).
+		Where(fmt.Sprintf(`%s = ?`, idColumn), id).
+		Updates(fields).Error
 }
 
 // Delete soft-deletes (或 hard-deletes if no DeletedAt) a record.

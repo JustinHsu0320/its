@@ -16,6 +16,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -82,6 +84,11 @@ func main() {
 	defer keydbToken.Close()
 
 	// §6：PASETO v4 local maker。
+	// #9：production 必須顯式設定金鑰；留空會導致每個 process 各自隨機產生，
+	// 多副本間 token 互不認、重啟即全員登出——故 fail-fast。
+	if cfg.AppEnv == "production" && cfg.PASETOSymmetricKey == "" {
+		appLogger.Fatal().Msg("PASETO_SYMMETRIC_KEY must be set in production")
+	}
 	tokenMaker, err := paseto.NewMaker(cfg.PASETOSymmetricKey)
 	if err != nil {
 		appLogger.Fatal().Err(err).Msg("Failed to create PASETO maker")
@@ -138,7 +145,7 @@ func main() {
 	}))
 	router.Use(middleware.AuditLog(appLogger, auditRepo))
 	router.Use(middleware.SecurityHeaders())
-	router.Use(middleware.RateLimit(cfg.APIRateLimitRequests, cfg.APIRateLimitWindow))
+	router.Use(middleware.RateLimit(keydbToken, cfg.APIRateLimitRequests, cfg.APIRateLimitWindow))
 	router.Use(middleware.CORS(cfg.CORSAllowedOrigins))
 	router.Use(middleware.BodyLimitBytes(cfg.APIBodyLimitBytes))
 
@@ -259,18 +266,35 @@ func runMigrations(sourceURL, databaseURL string, log zerolog.Logger) {
 	}
 }
 
-// ensureAdminUser 在系統沒有任何使用者時，用環境變數建立第一個 admin（§7.1 bcrypt / §3.2 安全預設值）。
+// ensureAdminUser 在系統沒有任何使用者時，建立第一個 super_admin（§7.1 bcrypt / §3.2 安全預設值）。
+//
+// 密碼來源（資安權衡）：
+//   - 若設定了 ADMIN_PASSWORD（env）→ 使用之；適合 IaC / 自動化佈署「可控地」配發初始密碼。
+//   - 否則 → 以 crypto/rand 產生高熵一次性密碼，僅在啟動 log 顯示一次。
+//
+// 兩者一律 MustChangePassword=true（server 端強制初次登入改密，見 #6），且絕不使用任何
+// 硬編碼預設密碼——避免「已知/弱預設憑證」這類最常見的初始入侵點。自動產生 + 一次性顯示
+// 比長期擺在環境變數/.env 的固定密碼更不易外洩，故無 env 時以此為安全預設。
 func ensureAdminUser(db *gorm.DB, cfg *config.Config, rbacRepo *repository.RBACRepository, log zerolog.Logger) {
 	var count int64
 	db.Model(&model.AuthUser{}).Count(&count)
 	if count > 0 {
 		return
 	}
-	if cfg.AdminPassword == "" {
-		log.Warn().Msg("ADMIN_PASSWORD not set, skipping admin user creation")
-		return
+
+	password := cfg.AdminPassword
+	generated := false
+	if password == "" {
+		p, err := generateRandomPassword()
+		if err != nil {
+			log.Error().Err(err).Msg("Failed to generate admin password")
+			return
+		}
+		password = p
+		generated = true
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(cfg.AdminPassword), cfg.BcryptCost)
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), cfg.BcryptCost)
 	if err != nil {
 		log.Warn().Err(err).Msg("Failed to hash admin password")
 		return
@@ -278,19 +302,37 @@ func ensureAdminUser(db *gorm.DB, cfg *config.Config, rbacRepo *repository.RBACR
 	admin := &model.AuthUser{
 		Email:        cfg.AdminEmail,
 		PasswordHash: string(hash),
-		DisplayName:  "Admin",
+		DisplayName:  "Super Admin",
 		IsActive:     true,
-		// 環境配發之預設密碼，依客戶準則須初次登入強制變更。
+		// 初始密碼一律須初次登入強制變更。
 		MustChangePassword: true,
 	}
 	if err := db.Create(admin).Error; err != nil {
-		log.Warn().Err(err).Msg("Failed to create admin user")
+		log.Warn().Err(err).Msg("Failed to create super admin user")
 		return
 	}
-	if adminRole, err := rbacRepo.FindRoleByName(context.Background(), "admin"); err == nil {
-		_ = rbacRepo.AssignRoleToUser(context.Background(), admin.ID, adminRole.ID)
+	if role, err := rbacRepo.FindRoleByName(context.Background(), service.RoleSuperAdmin); err == nil {
+		_ = rbacRepo.AssignRoleToUser(context.Background(), admin.ID, role.ID)
 	}
-	log.Info().Str("email", cfg.AdminEmail).Msg("Admin user created (must change password on first login)")
+
+	if generated {
+		// 一次性顯示自動產生的密碼；請立即登入並修改。
+		log.Warn().
+			Str("email", cfg.AdminEmail).
+			Str("generated_password", password).
+			Msg("ADMIN_PASSWORD 未設定，已自動產生 super_admin 一次性密碼（僅顯示一次，請立即登入並修改）")
+	} else {
+		log.Info().Str("email", cfg.AdminEmail).Msg("Super admin user created from ADMIN_PASSWORD (must change password on first login)")
+	}
+}
+
+// generateRandomPassword 產生 24 bytes（base64url 約 32 字）的高熵一次性密碼。
+func generateRandomPassword() (string, error) {
+	b := make([]byte, 24)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("read random bytes: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
 // ──────────────────────────────────────────────────────────────────────────

@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "OSS Backend API",
-    "description": "OSS Go 後端全 API（176 張表 Generic CRUD + 認證/RBAC + 工單工作流）。先跑「00 認證 / 登入」取得 token（自動寫入 {{token}}），其餘請求即帶 Bearer。",
+    "description": "OSS Go 後端全 API（176 張表 Generic CRUD + 認證/RBAC + 工單工作流）。\n\n【使用流程 v0.5.0】\n1) 先跑「00 認證 Auth / 登入 login」取得 token（自動寫入 {{token}}、{{refreshToken}}）。\n2) 初次登入的 super_admin 會回 change_password_required=true，且 token 受限——除了 change-password / logout / me 之外一律回 403（伺服器端強制改密）。請接著跑「變更密碼 change-password」（old=當前密碼、new={{newPassword}}），成功後跑「換 token refresh」取得不受限的新 token。\n3) 之後請求自動帶 Bearer {{token}}。\n\n【授權 RBAC】所有 175 張業務表：讀需 masters:read、寫需 masters:write；工單工作流：jobs:read/write。請以具備對應角色（super_admin/admin 最完整；manager 可寫業務表與工單；staff/technician 受限）的帳號操作，否則回 403。\n\n【登入鎖定】連續密碼錯誤達上限會鎖定該帳號數分鐘（回 429）。",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -34,6 +34,10 @@
     {
       "key": "refreshToken",
       "value": ""
+    },
+    {
+      "key": "newPassword",
+      "value": "Oss#Admin2026"
     }
   ],
   "item": [
@@ -60,7 +64,7 @@
                 "login"
               ]
             },
-            "description": "成功後自動把 access_token 寫入集合變數 {{token}}",
+            "description": "POST /auth/login。成功回 access_token / refresh_token / user / change_password_required。\n失敗回 401（帳密錯誤）；帳號停用回 403；連續失敗達上限鎖定回 429。\n測試腳本：自動寫入 {{token}}、{{refreshToken}}；若 change_password_required=true 會提示需先改密。",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
@@ -85,6 +89,9 @@
                   "  pm.collectionVariables.set('token', j.data.access_token);",
                   "  if (j.data.refresh_token) pm.collectionVariables.set('refreshToken', j.data.refresh_token);",
                   "  console.log('token set');",
+                  "  if (j.data.change_password_required) {",
+                  "    console.warn('change_password_required=true：此 token 僅能呼叫 change-password / logout / me，請先變更密碼再 refresh。');",
+                  "  }",
                   "}"
                 ]
               }
@@ -122,8 +129,24 @@
             },
             "auth": {
               "type": "noauth"
+            },
+            "description": "POST /auth/refresh。以 refresh token 換新 access token（只接受 type=refresh）。\n若帳號已被強制登出（force_logout）或 token 已撤銷則回 401。\n測試腳本：自動把新的 access_token 寫回 {{token}}（改密後用此取得不受限 token）。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j = pm.response.json();",
+                  "if (j && j.data && j.data.access_token) {",
+                  "  pm.collectionVariables.set('token', j.data.access_token);",
+                  "  console.log('token refreshed');",
+                  "}"
+                ]
+              }
             }
-          }
+          ]
         },
         {
           "name": "我的身分 me",
@@ -139,7 +162,8 @@
                 "auth",
                 "me"
               ]
-            }
+            },
+            "description": "GET /auth/me。回當前 token 的身分與權限。強制改密狀態下仍可呼叫。"
           }
         },
         {
@@ -164,14 +188,29 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"old_password\": \"\",\n  \"new_password\": \"\"\n}",
+              "raw": "{\n  \"old_password\": \"{{adminPassword}}\",\n  \"new_password\": \"{{newPassword}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
+            },
+            "description": "PUT /auth/change-password。驗舊密碼→檢核新密碼（長度≥8、英數混合）→更新並清除強制改密旗標。\n強制改密狀態下仍可呼叫。測試腳本：成功後把 {{adminPassword}} 更新為 {{newPassword}}，方便接著重新登入或 refresh。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('adminPassword', pm.collectionVariables.get('newPassword'));",
+                  "  console.log('password changed; adminPassword variable rotated');",
+                  "}"
+                ]
+              }
             }
-          }
+          ]
         },
         {
           "name": "登出 logout",
@@ -187,7 +226,8 @@
                 "auth",
                 "logout"
               ]
-            }
+            },
+            "description": "DELETE /auth/logout。撤銷整個 session：同次登入核發的 access + refresh 一併失效（以 token 內 sid 連動）。"
           }
         }
       ]
@@ -634,7 +674,8 @@
             }
           }
         }
-      ]
+      ],
+      "description": "其上工作流端點（assign/accept/reject/report/settle/circulation）需 jobs:write 權限；流轉軌跡查詢 circulations 需 jobs:read。狀態轉移為單一 transaction + SELECT FOR UPDATE 行鎖（防並發重複轉移）。"
     },
     {
       "name": "10 ITS 業務（67）",
@@ -4035,7 +4076,7 @@
                 "description": "建立（id 由後端產生；欄位範本取自 model）",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"jobcode\": \"\",\n  \"state\": \"\",\n  \"jobtype\": \"\",\n  \"jobfrom\": \"\",\n  \"jobfromsvc\": \"\",\n  \"storecode\": \"\",\n  \"storeclass\": \"\",\n  \"address\": \"\",\n  \"assetscode\": \"\",\n  \"assetsserial\": \"\",\n  \"assetsname\": \"\",\n  \"assetsclass\": \"\",\n  \"depict\": \"\",\n  \"appendix\": \"\",\n  \"priority\": \"\",\n  \"repair\": \"\",\n  \"repaircontact\": \"\",\n  \"classcode\": \"\",\n  \"classcode_other\": \"\",\n  \"complete_time\": \"\",\n  \"cancelreason\": \"\",\n  \"rjctcnclreason\": \"\",\n  \"store_org_code\": \"\",\n  \"store_higher_level1\": \"\",\n  \"store_higher_level2\": \"\",\n  \"store_higher_level3\": \"\",\n  \"hasreturnvisit\": \"\",\n  \"isservicejob\": \"\",\n  \"guaranteeflg\": \"\",\n  \"visitclasscode\": \"\",\n  \"visitcontent\": \"\",\n  \"task_code\": \"\",\n  \"plancode\": \"\",\n  \"mntnncym\": \"\",\n  \"recoverflg\": \"\",\n  \"standby_flg\": \"\",\n  \"repairflg\": \"\",\n  \"repair_id\": \"\",\n  \"changeassetscode\": \"\",\n  \"receivinger\": \"\",\n  \"to_be_transfer\": \"\",\n  \"check_in_active\": \"\",\n  \"returnstate6\": \"\",\n  \"auto_return_visit\": \"\",\n  \"auto_return_count\": \"\",\n  \"auto_return_time\": \"\",\n  \"assign_count\": \"\",\n  \"station_no\": \"\",\n  \"control_flag\": \"\",\n  \"sys_org_code\": \"\",\n  \"del_flag\": \"\",\n  \"update_count\": \"\",\n  \"thumbs\": \"\"\n}",
+                  "raw": "{\n  \"jobcode\": \"\",\n  \"jobtype\": \"\",\n  \"jobfrom\": \"\",\n  \"jobfromsvc\": \"\",\n  \"storecode\": \"\",\n  \"storeclass\": \"\",\n  \"address\": \"\",\n  \"assetscode\": \"\",\n  \"assetsserial\": \"\",\n  \"assetsname\": \"\",\n  \"assetsclass\": \"\",\n  \"depict\": \"\",\n  \"appendix\": \"\",\n  \"priority\": \"\",\n  \"repair\": \"\",\n  \"repaircontact\": \"\",\n  \"classcode\": \"\",\n  \"classcode_other\": \"\",\n  \"complete_time\": \"\",\n  \"cancelreason\": \"\",\n  \"rjctcnclreason\": \"\",\n  \"store_org_code\": \"\",\n  \"store_higher_level1\": \"\",\n  \"store_higher_level2\": \"\",\n  \"store_higher_level3\": \"\",\n  \"hasreturnvisit\": \"\",\n  \"isservicejob\": \"\",\n  \"guaranteeflg\": \"\",\n  \"visitclasscode\": \"\",\n  \"visitcontent\": \"\",\n  \"task_code\": \"\",\n  \"plancode\": \"\",\n  \"mntnncym\": \"\",\n  \"recoverflg\": \"\",\n  \"standby_flg\": \"\",\n  \"repairflg\": \"\",\n  \"repair_id\": \"\",\n  \"changeassetscode\": \"\",\n  \"receivinger\": \"\",\n  \"to_be_transfer\": \"\",\n  \"check_in_active\": \"\",\n  \"returnstate6\": \"\",\n  \"auto_return_visit\": \"\",\n  \"auto_return_count\": \"\",\n  \"auto_return_time\": \"\",\n  \"assign_count\": \"\",\n  \"station_no\": \"\",\n  \"control_flag\": \"\",\n  \"sys_org_code\": \"\",\n  \"del_flag\": \"\",\n  \"update_count\": \"\",\n  \"thumbs\": \"\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -4072,7 +4113,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"jobcode\": \"\",\n  \"state\": \"\",\n  \"jobtype\": \"\",\n  \"jobfrom\": \"\",\n  \"jobfromsvc\": \"\",\n  \"storecode\": \"\",\n  \"storeclass\": \"\",\n  \"address\": \"\",\n  \"assetscode\": \"\",\n  \"assetsserial\": \"\",\n  \"assetsname\": \"\",\n  \"assetsclass\": \"\",\n  \"depict\": \"\",\n  \"appendix\": \"\",\n  \"priority\": \"\",\n  \"repair\": \"\",\n  \"repaircontact\": \"\",\n  \"classcode\": \"\",\n  \"classcode_other\": \"\",\n  \"complete_time\": \"\",\n  \"cancelreason\": \"\",\n  \"rjctcnclreason\": \"\",\n  \"store_org_code\": \"\",\n  \"store_higher_level1\": \"\",\n  \"store_higher_level2\": \"\",\n  \"store_higher_level3\": \"\",\n  \"hasreturnvisit\": \"\",\n  \"isservicejob\": \"\",\n  \"guaranteeflg\": \"\",\n  \"visitclasscode\": \"\",\n  \"visitcontent\": \"\",\n  \"task_code\": \"\",\n  \"plancode\": \"\",\n  \"mntnncym\": \"\",\n  \"recoverflg\": \"\",\n  \"standby_flg\": \"\",\n  \"repairflg\": \"\",\n  \"repair_id\": \"\",\n  \"changeassetscode\": \"\",\n  \"receivinger\": \"\",\n  \"to_be_transfer\": \"\",\n  \"check_in_active\": \"\",\n  \"returnstate6\": \"\",\n  \"auto_return_visit\": \"\",\n  \"auto_return_count\": \"\",\n  \"auto_return_time\": \"\",\n  \"assign_count\": \"\",\n  \"station_no\": \"\",\n  \"control_flag\": \"\",\n  \"id\": \"\",\n  \"sys_org_code\": \"\",\n  \"del_flag\": \"\",\n  \"update_count\": \"\",\n  \"thumbs\": \"\"\n}",
+                  "raw": "{\n  \"jobcode\": \"\",\n  \"jobtype\": \"\",\n  \"jobfrom\": \"\",\n  \"jobfromsvc\": \"\",\n  \"storecode\": \"\",\n  \"storeclass\": \"\",\n  \"address\": \"\",\n  \"assetscode\": \"\",\n  \"assetsserial\": \"\",\n  \"assetsname\": \"\",\n  \"assetsclass\": \"\",\n  \"depict\": \"\",\n  \"appendix\": \"\",\n  \"priority\": \"\",\n  \"repair\": \"\",\n  \"repaircontact\": \"\",\n  \"classcode\": \"\",\n  \"classcode_other\": \"\",\n  \"complete_time\": \"\",\n  \"cancelreason\": \"\",\n  \"rjctcnclreason\": \"\",\n  \"store_org_code\": \"\",\n  \"store_higher_level1\": \"\",\n  \"store_higher_level2\": \"\",\n  \"store_higher_level3\": \"\",\n  \"hasreturnvisit\": \"\",\n  \"isservicejob\": \"\",\n  \"guaranteeflg\": \"\",\n  \"visitclasscode\": \"\",\n  \"visitcontent\": \"\",\n  \"task_code\": \"\",\n  \"plancode\": \"\",\n  \"mntnncym\": \"\",\n  \"recoverflg\": \"\",\n  \"standby_flg\": \"\",\n  \"repairflg\": \"\",\n  \"repair_id\": \"\",\n  \"changeassetscode\": \"\",\n  \"receivinger\": \"\",\n  \"to_be_transfer\": \"\",\n  \"check_in_active\": \"\",\n  \"returnstate6\": \"\",\n  \"auto_return_visit\": \"\",\n  \"auto_return_count\": \"\",\n  \"auto_return_time\": \"\",\n  \"assign_count\": \"\",\n  \"station_no\": \"\",\n  \"control_flag\": \"\",\n  \"id\": \"\",\n  \"sys_org_code\": \"\",\n  \"del_flag\": \"\",\n  \"update_count\": \"\",\n  \"thumbs\": \"\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -4105,7 +4146,8 @@
                 "description": "軟刪除（deleted_at）"
               }
             }
-          ]
+          ],
+          "description": "its_biz_job 工單主檔 Generic CRUD。注意：state 欄位由工單工作流（02 工單工作流 its_biz_job / assign…settle）的狀態機獨佔，POST/PUT 不接受 state（會被忽略）。"
         },
         {
           "name": "its_biz_job_assets  (CRUD)",

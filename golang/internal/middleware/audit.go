@@ -34,16 +34,6 @@ func SetAuditMeta(c *gin.Context, tableName, recordID string) {
 	c.Set(CtxKeyAuditRecordID, recordID)
 }
 
-type responseBodyWriter struct {
-	gin.ResponseWriter
-	body *bytes.Buffer
-}
-
-func (w *responseBodyWriter) Write(b []byte) (int, error) {
-	w.body.Write(b)
-	return w.ResponseWriter.Write(b)
-}
-
 // AuditLog 對每個請求做結構化日誌；mutating 請求（POST/PUT/PATCH/DELETE）另存入 log_audit。
 //
 // 規範對照：
@@ -60,9 +50,6 @@ func AuditLog(logger zerolog.Logger, auditRepo *repository.AuditRepository) gin.
 			reqBody = raw
 			c.Request.Body = io.NopCloser(bytes.NewBuffer(raw))
 		}
-
-		rw := &responseBodyWriter{ResponseWriter: c.Writer, body: &bytes.Buffer{}}
-		c.Writer = rw
 
 		c.Next()
 

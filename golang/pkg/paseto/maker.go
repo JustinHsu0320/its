@@ -10,20 +10,49 @@ import (
 	"github.com/vk-rv/pvx"
 )
 
+// Token 類型（§6.2 修補）：access / refresh 必須可區分，避免長效 refresh token
+// 被當成 access token 直接存取受保護 API。middleware.Auth 只接受 TokenTypeAccess，
+// AuthService.Refresh 只接受 TokenTypeRefresh。
+const (
+	TokenTypeAccess  = "access"
+	TokenTypeRefresh = "refresh"
+)
+
 // TokenPayload holds the claims embedded in PASETO tokens.
 //
 // 規範對照：AGENT_SKILL_BACKEND.md §6 認證與授權——採 PASETO v4 local 取代 JWT
 // （無 alg=none 風險、語意更嚴謹）。DisplayName / Email 快取於 token，讓 handler
 // 不必為了取「登入者標籤」多打一次 DB。
+//
+// 安全強化（資安 review 修補）：
+//   - Type       ：access / refresh，杜絕 refresh 當 access 用（#2）。
+//   - SID        ：同一次登入核發的 access + refresh 共用的 session id，登出時據此
+//     連動撤銷整組 token（#4）。
+//   - MustChange ：登入者尚未完成初次強制改密；middleware 據此限制可呼叫的路由（#6）。
 type TokenPayload struct {
 	UserID      string   `json:"user_id"`
 	DisplayName string   `json:"display_name,omitempty"`
 	Email       string   `json:"email,omitempty"`
 	Roles       []string `json:"roles"`
 	Permissions []string `json:"permissions,omitempty"`
+	Type        string   `json:"type"`
+	SID         string   `json:"sid"`
+	MustChange  bool     `json:"must_change,omitempty"`
 	JTI         string   `json:"jti"`
 	IssuedAt    int64    `json:"iat"`
 	ExpiredAt   int64    `json:"exp"`
+}
+
+// Claims 是建立 token 的輸入；以 struct 取代過去一長串位置參數，新增宣告欄位不必再改簽章。
+type Claims struct {
+	UserID      string
+	DisplayName string
+	Email       string
+	Roles       []string
+	Permissions []string
+	Type        string
+	SID         string
+	MustChange  bool
 }
 
 // Valid implements pvx.Claims interface.
@@ -68,22 +97,21 @@ func NewMaker(hexKey string) (*Maker, error) {
 	return &Maker{symmetricKey: pvx.NewSymmetricKey(keyBytes, pvx.Version4)}, nil
 }
 
-// CreateToken generates a PASETO v4 local token with the given claims.
-func (m *Maker) CreateToken(userID string, roles, permissions []string, ttl time.Duration) (string, *TokenPayload, error) {
-	return m.CreateTokenWithIdentity(userID, "", "", roles, permissions, ttl)
-}
-
-// CreateTokenWithIdentity is like CreateToken but also embeds DisplayName / Email.
-func (m *Maker) CreateTokenWithIdentity(userID, displayName, email string, roles, permissions []string, ttl time.Duration) (string, *TokenPayload, error) {
+// CreateToken generates a PASETO v4 local token from the given claims.
+func (m *Maker) CreateToken(c Claims, ttl time.Duration) (string, *TokenPayload, error) {
+	now := time.Now()
 	payload := &TokenPayload{
-		UserID:      userID,
-		DisplayName: displayName,
-		Email:       email,
-		Roles:       roles,
-		Permissions: permissions,
+		UserID:      c.UserID,
+		DisplayName: c.DisplayName,
+		Email:       c.Email,
+		Roles:       c.Roles,
+		Permissions: c.Permissions,
+		Type:        c.Type,
+		SID:         c.SID,
+		MustChange:  c.MustChange,
 		JTI:         uuid.New().String(),
-		IssuedAt:    time.Now().Unix(),
-		ExpiredAt:   time.Now().Add(ttl).Unix(),
+		IssuedAt:    now.Unix(),
+		ExpiredAt:   now.Add(ttl).Unix(),
 	}
 
 	pv4 := pvx.NewPV4Local()

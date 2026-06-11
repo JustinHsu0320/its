@@ -31,7 +31,7 @@ type Dependencies struct {
 // 中介層分層（與 set-usc 一致）：
 //   - 全域：TraceID / Recovery / AuditLog / SecurityHeaders / RateLimit / CORS / BodyLimit（見 cmd/api/main.go）
 //   - protected group：middleware.Auth（PASETO + KeyDB JTI）
-//   - 各路由再視需要疊 RequirePermission / RequireRole / BlockCSAgent
+//   - 各路由再視需要疊 RequirePermission / RequireRole（業務表 masters:* / 工單 jobs:*）
 func Register(r *gin.Engine, deps *Dependencies) {
 	// Health checks（§13.2 Liveness / Readiness）。
 	r.GET("/healthz", func(c *gin.Context) { response.OK(c, gin.H{"status": "ok"}) })
@@ -80,9 +80,9 @@ func Register(r *gin.Engine, deps *Dependencies) {
 	// 新增一張主檔 = 在此 map 加一行 EntityConfig，即自動獲得：
 	//   GET /{path}            list（分頁 / ?col= / ?col.ilike= / ?col.gte= / ?col.lte= / ?q= / ?order=）
 	//   GET /{path}/:id        detail
-	//   POST /{path}           create（cs_agent 被 writeGuard 擋）
-	//   PUT /{path}/:id        update
-	//   DELETE /{path}/:id     delete（軟刪除）
+	//   POST /{path}           create（需 masters:write）
+	//   PUT /{path}/:id        update（部分更新；需 masters:write）
+	//   DELETE /{path}/:id     delete（軟刪除；需 masters:write）
 	//
 	// 本 PoC 垂直切片：its_mst_ware_house（倉庫主檔）。
 	svc := deps.BusinessService
@@ -102,8 +102,16 @@ func Register(r *gin.Engine, deps *Dependencies) {
 	}
 
 	// 全部舊系統業務表（175 張，自動生成於 internal/routes/legacy_entities.go；1:1 舊欄名）。
-	// 唯讀（view/_his/_past/log_/ftp_）僅 GET；其餘主檔/biz 具完整 CRUD（cs_agent 寫入仍被 writeGuard 擋）。
-	for path, cfg := range legacyEntities() {
+	// 唯讀（view/_his/_past/log_/ftp_）僅 GET；其餘主檔/biz 具完整 CRUD。
+	// 授權：讀 masters:read、寫 masters:write（見 handler.RegisterGenericCRUD，#1）。
+	legacy := legacyEntities()
+	// #3：its_biz_job 的 state 由工單工作流（/its-biz-job/:id/{assign,accept,...}）的狀態機獨佔，
+	// Generic CRUD 不得直接寫入 state（否則可一步跳到「已結算」繞過流程）。
+	if cfg, ok := legacy["/its-biz-job"]; ok {
+		cfg.ProtectedFields = append(cfg.ProtectedFields, "state")
+		legacy["/its-biz-job"] = cfg
+	}
+	for path, cfg := range legacy {
 		handler.RegisterGenericCRUD(protected, path, cfg, svc)
 	}
 
@@ -115,12 +123,15 @@ func Register(r *gin.Engine, deps *Dependencies) {
 	if deps.JobWorkflowHandler != nil {
 		jw := deps.JobWorkflowHandler
 		al := middleware.AuthLog(deps.Logger, deps.AuditRepo)
-		protected.POST("/its-biz-job/:id/assign", al, jw.Assign)
-		protected.POST("/its-biz-job/:id/accept", al, jw.Accept)
-		protected.POST("/its-biz-job/:id/reject", al, jw.Reject)
-		protected.POST("/its-biz-job/:id/report", al, jw.Report)
-		protected.POST("/its-biz-job/:id/circulation", al, jw.Circulation)
-		protected.POST("/its-biz-job/:id/settle", al, jw.Settle)
-		protected.GET("/its-biz-job/:id/circulations", jw.ListCirculations)
+		// 授權（#1）：工作流寫入動作需 jobs:write、查流轉軌跡需 jobs:read。
+		jobsWrite := middleware.RequirePermission("jobs", "write")
+		jobsRead := middleware.RequirePermission("jobs", "read")
+		protected.POST("/its-biz-job/:id/assign", jobsWrite, al, jw.Assign)
+		protected.POST("/its-biz-job/:id/accept", jobsWrite, al, jw.Accept)
+		protected.POST("/its-biz-job/:id/reject", jobsWrite, al, jw.Reject)
+		protected.POST("/its-biz-job/:id/report", jobsWrite, al, jw.Report)
+		protected.POST("/its-biz-job/:id/circulation", jobsWrite, al, jw.Circulation)
+		protected.POST("/its-biz-job/:id/settle", jobsWrite, al, jw.Settle)
+		protected.GET("/its-biz-job/:id/circulations", jobsRead, jw.ListCirculations)
 	}
 }

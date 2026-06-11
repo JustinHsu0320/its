@@ -46,6 +46,13 @@ func Auth(tokenMaker *paseto.Maker, keydbToken redis.UniversalClient) gin.Handle
 			return
 		}
 
+		// #2：受保護 API 只接受 access token；refresh token（長效）不得直接存取。
+		if payload.Type != paseto.TokenTypeAccess {
+			response.Unauthorized(c, "invalid token type")
+			c.Abort()
+			return
+		}
+
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
 		defer cancel()
 
@@ -73,13 +80,32 @@ func Auth(tokenMaker *paseto.Maker, keydbToken redis.UniversalClient) gin.Handle
 			}
 		}
 
+		// #6：尚未完成初次強制改密的帳號，只允許呼叫改密 / 登出 / 查身分；其餘一律 403。
+		// 把「強制改密」由前端提示提升為 server 端強制力。
+		if payload.MustChange && !mustChangeAllowed(c.FullPath()) {
+			response.Forbidden(c, "must change password before continuing")
+			c.Abort()
+			return
+		}
+
 		c.Set("user_id", payload.UserID)
 		c.Set("display_name", payload.DisplayName)
 		c.Set("email", payload.Email)
 		c.Set("roles", payload.Roles)
 		c.Set("permissions", payload.Permissions)
 		c.Set("jti", payload.JTI)
+		c.Set("sid", payload.SID)
 		c.Set("expired_at", payload.ExpiredAt)
 		c.Next()
+	}
+}
+
+// mustChangeAllowed 列出「強制改密」狀態下仍可呼叫的路由（#6）。
+func mustChangeAllowed(fullPath string) bool {
+	switch fullPath {
+	case "/api/v1/auth/change-password", "/api/v1/auth/logout", "/api/v1/auth/me":
+		return true
+	default:
+		return false
 	}
 }

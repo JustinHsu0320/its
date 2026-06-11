@@ -7,6 +7,7 @@ import (
 
 	"github.com/anti-projects/oss-backend/internal/model"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // JobWorkflowService 實作工單（its_biz_job）的「非 CRUD 工作流」：派工 / 接受 / 完工回報 / 簽核 / 結算。
@@ -235,24 +236,29 @@ func (e *ErrInvalidTransition) Error() string {
 
 // transition 是所有工作流動作的共用骨架：
 //
-//	載入工單 → 驗證 from 狀態 → (transaction) 更新 state + 跑 extra 副作用 + 寫流轉軌跡。
+//	(transaction) 行鎖載入工單 → 驗證 from 狀態 → 更新 state + 跑 extra 副作用 + 寫流轉軌跡。
 //
 // 全部包在一個 transaction（§13）：state 與子表寫入 all-or-nothing。
+//
+// #8 並發安全：載入與狀態檢查改在 transaction 內以 SELECT ... FOR UPDATE 行鎖進行，
+// 避免「交易外讀狀態、交易內無條件更新」造成兩個並發請求重複轉移（TOCTOU），
+// 例如同時 settle 重複建立結算單與計費明細。
 func (s *JobWorkflowService) transition(
 	ctx context.Context, jobID, actor string,
 	allowedFrom []string, to, ctype, content string,
 	extra func(tx *gorm.DB, job *model.ItsBizJob) error,
 ) (*model.ItsBizJob, error) {
 	var job model.ItsBizJob
-	if err := s.db.WithContext(ctx).Where("id = ?", jobID).First(&job).Error; err != nil {
-		return nil, err
-	}
-	cur := deref(job.State)
-	if !contains(allowedFrom, cur) {
-		return nil, &ErrInvalidTransition{Current: cur, Allowed: allowedFrom}
-	}
-
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 行鎖載入（其他並發交易在此阻塞至本交易結束）。
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ?", jobID).First(&job).Error; err != nil {
+			return err
+		}
+		cur := deref(job.State)
+		if !contains(allowedFrom, cur) {
+			return &ErrInvalidTransition{Current: cur, Allowed: allowedFrom}
+		}
 		if err := tx.Model(&model.ItsBizJob{}).Where("id = ?", jobID).
 			Update("state", to).Error; err != nil {
 			return err

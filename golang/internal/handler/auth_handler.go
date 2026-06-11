@@ -36,6 +36,8 @@ func (h *AuthHandler) Login(c *gin.Context) {
 			response.Unauthorized(c, "帳號或密碼錯誤")
 		case errors.Is(err, service.ErrAccountInactive):
 			response.Forbidden(c, "帳號已停用")
+		case errors.Is(err, service.ErrAccountLocked):
+			response.TooManyRequests(c, "登入失敗次數過多，帳號已暫時鎖定，請稍後再試")
 		default:
 			response.InternalError(c, "登入失敗，請稍後再試")
 		}
@@ -59,14 +61,15 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 	response.OK(c, gin.H{"access_token": access})
 }
 
-// Logout handles DELETE /auth/logout（撤銷當前 access token 的 JTI）。
+// Logout handles DELETE /auth/logout（撤銷當前 session：access + refresh 一併失效）。
 func (h *AuthHandler) Logout(c *gin.Context) {
 	jti := c.GetString("jti")
-	if jti == "" {
+	sid := c.GetString("sid")
+	if jti == "" && sid == "" {
 		response.OK(c, gin.H{"message": "logged out"})
 		return
 	}
-	if err := h.authService.Logout(c.Request.Context(), jti); err != nil {
+	if err := h.authService.Logout(c.Request.Context(), jti, sid); err != nil {
 		response.InternalError(c, "登出失敗")
 		return
 	}
