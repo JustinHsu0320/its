@@ -134,6 +134,7 @@ func Register(r *gin.Engine, deps *Dependencies) {
 		protected.POST("/its-biz-job/:id/settle", jobsWrite, al, jw.Settle)
 		protected.POST("/its-biz-job/:id/finance-settle", jobsWrite, al, jw.FinanceSettle)
 		protected.POST("/its-biz-job/:id/cancel", jobsWrite, al, jw.Cancel)
+		protected.POST("/its-biz-job/:id/confirm-fee", jobsWrite, al, jw.ConfirmFee)
 		protected.GET("/its-biz-job/:id/circulations", jobsRead, jw.ListCirculations)
 	}
 }

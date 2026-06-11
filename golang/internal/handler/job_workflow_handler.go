@@ -139,6 +139,20 @@ func (h *JobWorkflowHandler) Cancel(c *gin.Context) {
 	h.respond(c, job, err)
 }
 
+// ConfirmFee 費用確認 POST /its-biz-job/:id/confirm-fee  body: {"decision":"confirm|reject","content":"..."}
+func (h *JobWorkflowHandler) ConfirmFee(c *gin.Context) {
+	var body struct {
+		Decision string `json:"decision" binding:"required,oneof=confirm reject"`
+		Content  string `json:"content"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	job, err := h.svc.ConfirmFee(c.Request.Context(), c.Param("id"), actor(c), body.Decision == "confirm", body.Content)
+	h.respond(c, job, err)
+}
+
 // ListCirculations 流轉軌跡（時間軸）GET /its-biz-job/:id/circulations?jobcode=...
 // 注意：流轉表以 jobcode 關聯，故需帶 jobcode（前端從工單詳情取得）。
 func (h *JobWorkflowHandler) ListCirculations(c *gin.Context) {

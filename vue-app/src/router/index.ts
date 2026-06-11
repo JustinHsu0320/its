@@ -39,6 +39,10 @@ router.beforeEach(async (to) => {
   const requiresAuth = to.matched.some((r) => r.meta.requiresAuth !== false)
   if (requiresAuth && !authStore.isAuthenticated) return { name: 'Login' }
   if (to.name === 'Login' && authStore.isAuthenticated) return { path: '/' }
+  // 強制改密：未完成前只放行 ChangePassword（後端對其餘 API 一律 403）。
+  if (authStore.isAuthenticated && authStore.passwordChangeRequired && to.name !== 'ChangePassword' && to.name !== 'Login') {
+    return { name: 'ChangePassword' }
+  }
 })
 
 export default router

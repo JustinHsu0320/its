@@ -75,13 +75,17 @@ export const jobApi = {
     if (USE_MOCK) return mockJobApi.comment(id, content)
     return api.create<Job>('/its-biz-circulation', { jobcode: id, circulationtype: '91', content })
   },
-  /** 同意修改費用 8.5→6（§10.3 暫以 Generic CRUD PUT state） */
+  /**
+   * 同意修改費用 8.5→6。走 confirm-fee 工作流端點。
+   * 註：state 已是後端保護欄位，不可再以 Generic CRUD PUT 直接寫入。
+   */
   confirmFee(id: string): Promise<Job> {
     if (USE_MOCK) return mockJobApi.confirmFee(id)
-    return api.update<Job>(JOB, id, { state: '6' })
+    return api.request<Job>('POST', `${JOB}/${id}/confirm-fee`, { decision: 'confirm' }).then((r) => r.data)
   },
+  /** 不同意修改費用 8.5→5（退回重新結算）。同一 confirm-fee 端點以 decision 區分。 */
   rejectFee(id: string, reason: string): Promise<Job> {
     if (USE_MOCK) return mockJobApi.rejectFee(id, reason)
-    return api.request<Job>('POST', `${JOB}/${id}/reject`, { reason }).then((r) => r.data)
+    return api.request<Job>('POST', `${JOB}/${id}/confirm-fee`, { decision: 'reject', content: reason }).then((r) => r.data)
   },
 }

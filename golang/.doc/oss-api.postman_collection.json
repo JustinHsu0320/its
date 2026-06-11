@@ -645,6 +645,123 @@
           }
         },
         {
+          "name": "財務結算 finance-settle",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "POST /its-biz-job/:id/finance-settle。財務結算 9→10（需 jobs:write）。state 為後端保護欄位，不可由 Generic CRUD 直接寫入，故以此工作流端點轉移（transaction + 行鎖）。",
+            "url": {
+              "raw": "{{baseUrl}}/its-biz-job/:id/finance-settle",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "its-biz-job",
+                ":id",
+                "finance-settle"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "作廢 cancel",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "POST /its-biz-job/:id/cancel。作廢 →99（需 jobs:write）；於 transaction 內一併寫入作廢原因。已關閉(11)/已作廢(99) 不可再作廢。",
+            "url": {
+              "raw": "{{baseUrl}}/its-biz-job/:id/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "its-biz-job",
+                ":id",
+                "cancel"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "費用確認 confirm-fee",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "POST /its-biz-job/:id/confirm-fee（需 jobs:write）。技師端 8.5 費用確認：decision=confirm → 8.5→6；decision=reject → 8.5→5（退回重新結算）。state 為後端保護欄位，不可由 Generic CRUD 寫入。",
+            "url": {
+              "raw": "{{baseUrl}}/its-biz-job/:id/confirm-fee",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "its-biz-job",
+                ":id",
+                "confirm-fee"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"confirm\",\n  \"content\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
           "name": "流轉軌跡 circulations",
           "request": {
             "method": "GET",

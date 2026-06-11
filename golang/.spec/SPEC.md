@@ -7156,7 +7156,14 @@ stateDiagram-v2
 | POST | `/its-biz-job/:id/report` | 完工回報 | 4→5 | **its_biz_job_report** + circulation |
 | POST | `/its-biz-job/:id/settle` | 結算 | 5→6 | **its_biz_receipt + its_biz_partscharge** + circulation |
 | POST | `/its-biz-job/:id/circulation` | 簽核 (`decision=approve\|reject`) | {6,7}→9 / →8 | circulation |
+| POST | `/its-biz-job/:id/finance-settle` | 財務結算 | 9→10 | circulation |
+| POST | `/its-biz-job/:id/cancel` | 作廢 | {≠11,99}→99 | circulation（並寫 cancelreason） |
+| POST | `/its-biz-job/:id/confirm-fee` | 費用確認（技師端，`decision=confirm\|reject`） | 8.5→6 / →5 | circulation |
 | GET | `/its-biz-job/:id/circulations?jobcode=` | 流轉軌跡（時間軸）| — | — |
+
+> 全部工作流端點需 `jobs:write`（流轉軌跡查詢需 `jobs:read`）。`finance-settle` / `cancel` 為 v0.5.0 後新增——
+> 因 `state` 已列入保護欄位（見 §12.5），財務結算（9→10）與作廢（→99）不可再走 Generic CRUD `PUT state`，
+> 改由此兩個工作流端點以狀態機 + transaction + 行鎖完成。
 
 - **結算彙總**：`partscharge`=Σ(type∈{1,3,4})、`servicecharge`=Σ(type==2)、`totalpay`=Σ(qty×price−discount)。
 - 子表以 `jobcode` 關聯（舊系統慣例，非 surrogate id）。
@@ -7492,3 +7499,21 @@ stateDiagram-v2
   - 註：模型若帶 `binding:"required"`（如 PoC `its_mst_ware_house`）仍會要求該欄位；舊系統 175 表為生成模型、無 required 標記，部分更新完整適用。
 - **rate limit 改用 KeyDB**：多副本部署下額度才正確共用；KeyDB 不可達時 fail-open（放行並記 Warn）。
 - 對外 **回應信封 / 路徑 / 既有查詢參數** 不變。
+
+### 12.5 工單 state 保護的配套端點（隨前端對齊新增）
+
+§12.1 #3 將 `its_biz_job.state` 列為 Generic CRUD 保護欄位後，原本前端以 `PUT /its-biz-job/:id`
+帶 `state` 完成的「財務結算（9→10）」與「作廢（→99）」即失效。為維持功能且不破壞 state 保護，
+新增兩個工作流端點（與既有 assign/accept/… 同一層，狀態機 + transaction + `SELECT FOR UPDATE`）：
+
+| 端點 | 動作 | 狀態 | 權限 | 程式 |
+|---|---|---|---|---|
+| `POST /its-biz-job/:id/finance-settle` | 財務結算 | 9→10 | `jobs:write` | `JobWorkflowService.FinanceSettle` |
+| `POST /its-biz-job/:id/cancel` | 作廢（寫 cancelreason） | {≠11,99}→99 | `jobs:write` | `JobWorkflowService.Cancel` |
+| `POST /its-biz-job/:id/confirm-fee` | 費用確認（技師端 8.5；`decision=confirm\|reject`） | 8.5→6 / →5 | `jobs:write` | `JobWorkflowService.ConfirmFee` |
+
+- 前端 `vue-console` / `vue-app` 一律改呼叫這些端點，不再以 Generic CRUD 寫入 `state`。
+  - `vue-console`：財務結算 / 作廢。
+  - `vue-app`（技師端）：費用確認（原以 `PUT state=6`，現改 `confirm-fee`）。
+- `confirm-fee` 的上游觸發（結算後 `ItsBizSys.chargeconfirm='01'` 時 6→8.5 推播廠商確認）仍為 §10.3 待補項。
+- 端點明細見 §10.2；Postman 集合「02 工單工作流」資料夾已同步新增對應 request。

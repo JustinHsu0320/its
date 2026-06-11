@@ -12,8 +12,12 @@
  * 為什麼 Access Token 不能放 localStorage？
  * → localStorage 可被任何同源 JavaScript 讀取（包括 XSS 注入的惡意腳本），
  *   放記憶體變數則在頁面關閉後自動消失，減少被竊取的風險。
- * → Refresh Token 放 localStorage 是為了讓使用者重新整理頁面後能「靜默續期」，
- *   且 Refresh Token 有效期短 + 一次性使用，風險可控。
+ * → Refresh Token 放 localStorage 是為了讓使用者重新整理頁面後能「靜默續期」。
+ *
+ * ⚠️ 已知風險 / 待辦：本 App 為 Capacitor 原生封裝，localStorage 雖在 App 沙箱內，
+ *    但 (1) 任何 App 內 JS 仍可讀；(2) 裝置越獄 / root 後可被取出。行動端最佳實務是改用
+ *    安全儲存（iOS Keychain / Android Keystore，例如 @capacitor/preferences 或安全儲存外掛）
+ *    保存 Refresh Token。在此之前以 index.html 的 CSP（收斂 connect-src 至 API 網域）緩解。
  */
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1'
@@ -88,6 +92,17 @@ export function setTokens(access: string, refresh: string): void {
 export function clearTokens(): void {
   _accessToken = null
   localStorage.removeItem('refresh_token')
+}
+
+// ─── 認證錯誤處理 hook（避免在此模組直接 import router / store 造成循環依賴）──
+//
+// authStore 於初始化時 register；request() 偵測到 session 失效 / 必須改密時呼叫，
+// 由 store 端負責清狀態 + 用 vue-router 導頁（取代過去 window.location.href 硬導頁——
+// 原生 webview 上硬導頁會整頁重載、閃白、丟失狀態）。
+export type AuthErrorReason = 'expired' | 'must_change'
+let _authErrorHandler: ((reason: AuthErrorReason) => void) | null = null
+export function setAuthErrorHandler(fn: (reason: AuthErrorReason) => void): void {
+  _authErrorHandler = fn
 }
 
 // ─── §11.1 核心請求函式（Request Interceptor 模式）─────────────
@@ -175,9 +190,9 @@ async function request<T>(
   if (res.status === 401) {
     const refreshed = await tryRefresh()
     if (refreshed) return request(method, path, body, headers)
-    // 續期失敗 → 清除 Token → 導向登入頁
+    // 續期失敗 → 清除 Token → 交由 authStore 清狀態並用 router 導向登入頁
     clearTokens()
-    window.location.href = '/login'
+    _authErrorHandler?.('expired')
     throw new Error('Session expired')
   }
 
@@ -190,6 +205,10 @@ async function request<T>(
   // §14.1：統一解析 JSON 並檢查 success 欄位
   const json: RawResponse<T> = await res.json()
   if (!json.success) {
+    // 403 細分：強制改密 → 導向改密頁（安全網；正常流程見 authStore.login）；其餘權限不足 → 拋訊息
+    if (res.status === 403 && /change\s*password/i.test(json.error?.message || '')) {
+      _authErrorHandler?.('must_change')
+    }
     throw new Error(json.error?.message || `API error ${res.status}`)
   }
   return json
@@ -211,7 +230,17 @@ async function request<T>(
  * 收到非預期的例外（使用者正在做的動作會整個崩掉），反而比回 false 糟。
  * 失敗後由呼叫端（request）的 else 分支處理：清 Token → 導向 /login。
  */
-async function tryRefresh(): Promise<boolean> {
+// single-flight：並發多個 401 時只打一次 /auth/refresh，其餘共用同一個 in-flight promise，
+// 避免重複續期與競態（多個 refresh 同時換 token）。
+let _refreshInFlight: Promise<boolean> | null = null
+
+function tryRefresh(): Promise<boolean> {
+  if (_refreshInFlight) return _refreshInFlight
+  _refreshInFlight = doRefresh().finally(() => { _refreshInFlight = null })
+  return _refreshInFlight
+}
+
+async function doRefresh(): Promise<boolean> {
   const refreshToken = localStorage.getItem('refresh_token')
   if (!refreshToken) return false
   try {
@@ -230,6 +259,15 @@ async function tryRefresh(): Promise<boolean> {
     // 靜默失敗：tryRefresh 不應讓呼叫端崩潰
   }
   return false
+}
+
+/**
+ * 主動續期 Access Token（供 authStore 在「變更密碼後」呼叫）。
+ * 改密後手上的 Access Token 仍帶 must_change=true，後端會以 403 擋住大部分 API；
+ * 換發新 token（後端依 DB 最新狀態回 must_change=false）即可解除限制。
+ */
+export function refreshAccessToken(): Promise<boolean> {
+  return tryRefresh()
 }
 
 // ─── Query String 建構器 ─────────────────────────────────────
@@ -416,69 +454,30 @@ export interface AuthApiUser {
 }
 
 /**
- * 對應後端 dto.LoginResponse
+ * 對應後端 dto.LoginResponse。
+ * 註：OSS 後端無 2FA / Magic Link，/auth/login 一律直接回此結構（不會有 OTP 第二階段）。
  */
 export interface AuthApiLoginResult {
   access_token: string
   refresh_token: string
   user: AuthApiUser
   change_password_required: boolean
-  password_age_days: number
-}
-
-/**
- * 對應後端 dto.LoginOTPRequiredResponse — 2FA 啟用時 /auth/login 的回應 shape。
- * SPEC §12.5.3：第一階段密碼驗證 OK 後，後端寄 OTP 信並回此結構供前端跳轉。
- */
-export interface AuthApiOTPRequiredResult {
-  stage: 'otp_required'
-  pre_auth_token: string
-  masked_email: string
-  expires_in: number   // OTP TTL 秒數（預設 300）
-  resend_after: number // 重發冷卻秒數（預設 60）
-}
-
-/** /auth/login 的 union 回應 — 用 stage 欄位判別。 */
-export type AuthApiLoginUnion = AuthApiLoginResult | AuthApiOTPRequiredResult
-
-/** Type guard：是否進入了 2FA 第二階段。 */
-export function isOTPRequired(r: AuthApiLoginUnion): r is AuthApiOTPRequiredResult {
-  return (r as AuthApiOTPRequiredResult).stage === 'otp_required'
-}
-
-/**
- * 對應後端 dto.OTPResendResponse
- */
-export interface AuthApiResendResult {
-  resend_after: number
-  expires_in: number
 }
 
 export const authApi = {
   /**
-   * 登入 — 取得 Access Token / Refresh Token + UserInfo，或進入 2FA 第二階段。
-   *
-   * 兩種可能的回應 shape：
-   *   1. 立即登入成功（TwoFAEnabled=false）：回 AuthApiLoginResult，
-   *      本函式會自動 setTokens。
-   *   2. 需 OTP 驗證（TwoFAEnabled=true，SPEC §12.5）：回 AuthApiOTPRequiredResult，
-   *      由 caller（authStore.login）依 stage 判別並導向 /auth/verify-otp。
-   *
-   * §5.2：Access Token 存記憶體、Refresh Token 存 localStorage（僅 case 1）。
-   * §M8-6：若 change_password_required=true，前端應導向 /change-password。
+   * 登入 — 取得 Access Token / Refresh Token + UserInfo。
+   * §5.2：Access Token 存記憶體、Refresh Token 存 localStorage。
+   * 若 change_password_required=true，由 authStore 導向 /change-password。
    */
-  async login(email: string, password: string): Promise<AuthApiLoginUnion> {
-    const res = await request<AuthApiLoginUnion>('POST', '/auth/login', { email, password })
-    // case 1：完整 login response → setTokens
-    if (!isOTPRequired(res.data)) {
-      setTokens(res.data.access_token, res.data.refresh_token)
-    }
-    // case 2：OTP 必填 → 由 caller 拿 pre_auth_token 走 /auth/otp/verify 流程
+  async login(email: string, password: string): Promise<AuthApiLoginResult> {
+    const res = await request<AuthApiLoginResult>('POST', '/auth/login', { email, password })
+    setTokens(res.data.access_token, res.data.refresh_token)
     return res.data
   },
 
   /**
-   * 登出 — 通知後端作廢 Token，然後清除前端所有 Token。
+   * 登出 — 通知後端作廢整個 session（access + refresh 連動），再清除前端所有 Token。
    * §5.2：確保記憶體和 localStorage 都清乾淨。
    */
   async logout() {
@@ -498,103 +497,5 @@ export const authApi = {
    */
   isAuthenticated(): boolean {
     return !!getAccessToken()
-  },
-}
-
-// ─── §12.5 OTP API（2FA 第二階段相關）─────────────────────────────
-
-/**
- * OTP 錯誤 — 沿用既有 Error 但帶上後端 error code 與 HTTP status，
- * UI 可以用 `instanceof OtpError` 判斷後顯示對應訊息（例如剩餘嘗試次數）。
- */
-export class OtpError extends Error {
-  constructor(
-    message: string,
-    public readonly code: string,    // invalid_code / preauth_expired / too_many_attempts / cooldown
-    public readonly status: number,  // HTTP status
-  ) {
-    super(message)
-    this.name = 'OtpError'
-  }
-}
-
-/**
- * 共用：拿後端統一回應的錯誤碼，若 success=false 就 throw OtpError。
- * 不能走 request() 因為它對 401 / 5xx 都會 throw 一般 Error 並丟掉 status 細節。
- */
-async function postOTP<T>(path: string, body: unknown): Promise<T> {
-  const token = getAccessToken()
-  const hdrs: Record<string, string> = {
-    'Cache-Control': 'no-store',
-    'Content-Type': 'application/json',
-  }
-  if (token) hdrs['Authorization'] = `Bearer ${token}`
-
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: 'POST',
-    headers: hdrs,
-    body: JSON.stringify(body),
-  })
-  // 204 No Content（cancel 用）— 沒 body 直接成功
-  if (res.status === 204) {
-    return undefined as unknown as T
-  }
-  const json = (await res.json().catch(() => ({}))) as RawResponse<T>
-  if (!json.success) {
-    const msg = json.error?.message || `OTP error ${res.status}`
-    throw new OtpError(msg, msg, res.status)
-  }
-  return json.data
-}
-
-export const otpApi = {
-  /**
-   * 驗證 6 碼 OTP。
-   * 成功 → 後端回 LoginResult；本函式自動 setTokens 並回傳結果，行為與 authApi.login case 1 對齊。
-   * 失敗 → throw OtpError（含 code: invalid_code / preauth_expired / too_many_attempts）。
-   */
-  async verify(preAuthToken: string, code: string): Promise<AuthApiLoginResult> {
-    const data = await postOTP<AuthApiLoginResult>('/auth/otp/verify', {
-      pre_auth_token: preAuthToken,
-      code,
-    })
-    setTokens(data.access_token, data.refresh_token)
-    return data
-  },
-
-  /**
-   * 重發 OTP — 同一 pre_auth_token / magic_token 保留，OTP 碼換新。
-   */
-  async resend(preAuthToken: string): Promise<AuthApiResendResult> {
-    return postOTP<AuthApiResendResult>('/auth/otp/resend', { pre_auth_token: preAuthToken })
-  },
-
-  /**
-   * 取消整個 OTP 流程（廢 preauth）。
-   * 後端 idempotent：找不到 preauth 也回 204，所以失敗也視為成功。
-   */
-  async cancel(preAuthToken: string): Promise<void> {
-    await postOTP<void>('/auth/otp/cancel', { pre_auth_token: preAuthToken })
-  },
-
-  /**
-   * Magic Link callback：前端 /auth/magic-callback 落地後呼叫，
-   * 後端從 HttpOnly cookie 解出已 stash 的 LoginResponse 並清 cookie。
-   * 成功 → setTokens 並回傳；失敗（401）→ throw OtpError。
-   *
-   * 注意：必須帶 credentials:'include' 才能讓 browser 把 cookie 送上來。
-   */
-  async consumeMagicCallback(): Promise<AuthApiLoginResult> {
-    const res = await fetch(`${API_BASE}/auth/magic-callback/consume`, {
-      method: 'GET',
-      credentials: 'include',
-      headers: { 'Cache-Control': 'no-store' },
-    })
-    const json = (await res.json().catch(() => ({}))) as RawResponse<AuthApiLoginResult>
-    if (!json.success) {
-      throw new OtpError(json.error?.message || 'magic callback failed', 'magic_failed', res.status)
-    }
-    setTokens(json.data.access_token, json.data.refresh_token)
-    return json.data
   },
 }

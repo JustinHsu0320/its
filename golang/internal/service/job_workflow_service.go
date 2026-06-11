@@ -39,29 +39,31 @@ func NewJobWorkflowService(db *gorm.DB) *JobWorkflowService {
 
 // JOB_STATE 狀態碼（對應 sys_dict_item JOB_STATE；舊系統碼）。
 const (
-	JobStateRejected   = "2"  // 拒絕（廠商拒接）
-	JobStateAwaiting   = "3"  // 待接受（已派工）
-	JobStateAccepted   = "4"  // 已接受
-	JobStateProcessed  = "5"  // 已處理（完工回報）
-	JobStateCompleted  = "6"  // 已完工（結算單已建立）
-	JobStateVisited    = "7"  // 已回訪
-	JobStateApprReject = "8"  // 審批駁回
-	JobStateApproved   = "9"  // 已審批
-	JobStateSettled    = "10" // 已結算（財務）
-	JobStateClosed     = "11" // 已關閉
-	JobStateCancelled  = "99" // 作廢
+	JobStateRejected   = "2"   // 拒絕（廠商拒接）
+	JobStateAwaiting   = "3"   // 待接受（已派工）
+	JobStateAccepted   = "4"   // 已接受
+	JobStateProcessed  = "5"   // 已處理（完工回報）
+	JobStateCompleted  = "6"   // 已完工（結算單已建立）
+	JobStateVisited    = "7"   // 已回訪
+	JobStateApprReject = "8"   // 審批駁回
+	JobStateFeeConfirm = "8.5" // 費用確認中（廠商確認調整後費用）
+	JobStateApproved   = "9"   // 已審批
+	JobStateSettled    = "10"  // 已結算（財務）
+	JobStateClosed     = "11"  // 已關閉
+	JobStateCancelled  = "99"  // 作廢
 )
 
 // circulationtype（對應舊 CIRCULATION_TYPE；流轉軌跡分類）。
 const (
-	circAssign  = "3"  // 派工
-	circReject  = "2"  // 拒接
-	circReport  = "5"  // 完工回報
-	circReceipt = "6"  // 結算單建立
-	circApprove = "93" // 簽核通過
-	circRefuse  = "94" // 簽核駁回
-	circFinance = "10" // 財務結算
-	circCancel  = "99" // 作廢
+	circAssign     = "3"  // 派工
+	circReject     = "2"  // 拒接
+	circReport     = "5"  // 完工回報
+	circReceipt    = "6"  // 結算單建立
+	circApprove    = "93" // 簽核通過
+	circRefuse     = "94" // 簽核駁回
+	circFinance    = "10" // 財務結算
+	circFeeConfirm = "85" // 費用確認
+	circCancel     = "99" // 作廢
 )
 
 // AssignInput / ReportInput / SettleInput / DecisionInput 為各動作輸入（由 handler 綁定）。
@@ -234,6 +236,21 @@ func (s *JobWorkflowService) Cancel(ctx context.Context, jobID, actor, reason st
 			return tx.Model(&model.ItsBizJob{}).Where("id = ?", job.Id).
 				Update("cancelreason", reason).Error
 		})
+}
+
+// ConfirmFee 8.5 費用確認（技師端 App 使用）：
+//   - approve → 8.5→6（確認調整後費用，回到已完工）
+//   - reject  → 8.5→5（不同意，退回「已處理」重新結算）
+//
+// 對應舊系統 8.5 費用確認子流程（§10.3）。注意：上游觸發點（結算後 ItsBizSys.chargeconfirm='01'
+// 時 6→8.5 推播廠商確認）仍待 owner 確認後補；本端點負責 8.5 的下一步轉移。
+func (s *JobWorkflowService) ConfirmFee(ctx context.Context, jobID, actor string, approve bool, content string) (*model.ItsBizJob, error) {
+	to, msg := JobStateCompleted, "費用確認通過"
+	if !approve {
+		to, msg = JobStateProcessed, "費用確認退回"
+	}
+	return s.transition(ctx, jobID, actor, []string{JobStateFeeConfirm}, to, circFeeConfirm,
+		fallback(content, msg), nil)
 }
 
 // ListCirculations 回傳某工單的流轉軌跡（時間軸；唯讀）。
